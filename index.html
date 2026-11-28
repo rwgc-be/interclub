@@ -168,7 +168,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v8.9";   // a incrementer a chaque publication
+const VERSION = "v9.1";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -552,7 +552,8 @@ function computeStats() {
           x.pts += sd.res === 'win' ? 1 : sd.res === 'half' ? 0.5 : 0; x.n++;
           const partner = sd.ks.filter(m => m !== k).map(nameOf).join(' & ');
           x.mp.push({ date: ev.date, title: ev.title, four, holes: ev.holes || 18, opp: sd.opp, partner, res: sd.res, margin: pt.margin || '' });
-          x.hist.push({ date: ev.date, title: ev.title, tag: (four ? 'Foursome' : 'Simple') + ' · vs ' + sd.opp, label: sd.res === 'win' ? 'Victoire ' + (pt.margin || '') : sd.res === 'loss' ? 'Défaite ' + (pt.margin || '') : 'Partagé', cls: sd.res });
+          /* En foursome, le partenaire compte autant que l'adversaire. */
+          x.hist.push({ date: ev.date, title: ev.title, tag: (four ? 'Foursome' : 'Simple') + (partner ? ' avec ' + partner : '') + ' · vs ' + sd.opp, label: sd.res === 'win' ? 'Victoire ' + (pt.margin || '') : sd.res === 'loss' ? 'Défaite ' + (pt.margin || '') : 'Partagé', cls: sd.res });
         }));
       });
     }
@@ -1170,6 +1171,27 @@ function vCalls() {
 const joinFr = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' et ' + a[a.length - 1];
 
 /* ---------- detail ---------- */
+/* ---------- verrouillage des desistements ---------- */
+/* Le capitaine fixe un delai par evenement. Passe ce delai, un joueur
+   inscrit ne peut plus se retirer lui-meme ; s'ajouter reste permis, et le
+   capitaine garde la main sur tout le monde. */
+const LOCKS = [[0, 'Jamais : chacun se retire librement'], [24, '24 heures avant'], [48, '48 heures avant'], [72, '72 heures avant']];
+const lockH = ev => Number(ev && ev.lock) > 0 ? Number(ev.lock) : 0;
+function lockStart(ev) {            // instant a partir duquel le retrait est ferme
+  const h = lockH(ev); if (!h || !ev.date) return null;
+  const d = new Date(ev.date + 'T' + (/^\d{2}:\d{2}$/.test(ev.time || '') ? ev.time : '00:00'));
+  return isNaN(d) ? null : d.getTime() - h * 3600000;
+}
+const lockOn = ev => { const t = lockStart(ev); return t !== null && Date.now() >= t; };
+function lockWhen(ev) {
+  const t = lockStart(ev); if (t === null) return '';
+  const d = new Date(t), n = d.getDate();
+  return (n === 1 ? '1er' : n) + ' ' + MOIS[d.getMonth()].toLowerCase() + ' à ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+const lockText = ev => lockOn(ev) ? 'Désistements fermés depuis le ' + lockWhen(ev) : '';
+/* Noms des capitaines, pour dire au joueur a qui s'adresser. */
+const capList = () => (S.team.captains || []).filter(k => k !== me()).map(nameOf).join(' ou ');
+
 /* ---------- departs (flys) ---------- */
 /* Un depart = une heure et 2 a 4 joueurs. L'ORDRE des joueurs porte les
    appariements, ce qui evite de stocker les matchs separement :
@@ -1337,7 +1359,20 @@ function vParticipation(ev, my) {
   else if (full) { info = '<div class="small">Le nombre maximum de joueurs est atteint.</div>'; yesBtn = `<button class="btn" disabled style="opacity:.5">Complet</button>`; }
   else yesBtn = `<button class="btn" data-a="setMine" data-v="yes">Présent</button>`;
   const left = ev.max ? ev.max - yesCount(ev) : null;
-  const noBtn = `<button class="btn ${my === 'no' ? 'selno' : ''}" data-a="setMine" data-v="no">Absent</button>`;
+  /* Desistement verrouille : le bouton Absent est neutralise et remplace par
+     la marche a suivre. Le capitaine, lui, continue de corriger. */
+  const locked = my === 'yes' && !capView() && lockOn(ev);
+  /* Avant l'echeance, on annonce la date limite plutot que de la laisser
+     decouvrir au moment ou le bouton ne repond plus. */
+  if (lockH(ev) && !lockOn(ev) && my === 'yes')
+    info += `<div class="small">Tu peux encore te retirer jusqu’au <b>${esc(lockWhen(ev))}</b>. Ensuite il faudra prévenir ton capitaine.</div>`;
+  if (locked) info += `<div class="panel" style="gap:8px;border-color:var(--or)">
+    <div class="t14" style="font-weight:800">Tu ne peux plus te retirer</div>
+    <div class="small">${esc(lockText(ev))}. ${capList() ? 'Préviens ' + esc(capList()) + ' : ' : 'Préviens ton capitaine : '}lui seul peut encore te sortir de la liste.</div>
+    <button class="btn" data-a="tellCap">Prévenir le capitaine</button></div>`;
+  const noBtn = locked
+    ? `<button class="btn" disabled style="opacity:.45">Absent</button>`
+    : `<button class="btn ${my === 'no' ? 'selno' : ''}" data-a="setMine" data-v="no">Absent</button>`;
   /* Match play : les boutons passent sur une demi-largeur, l'autre moitie
      ouvre l'ecran des departs. */
   const body = flHas(ev.type)
@@ -1639,7 +1674,9 @@ function vAdd() {
     TERRAINS.map(t => `<option value="${esc(t)}" ${f.place === t ? 'selected' : ''}>${esc(t)}</option>`).join('')
   }<option value="" ${TERRAINS.includes(f.place) ? '' : 'selected'}>Autre lieu…</option></select></label>
   ${TERRAINS.includes(f.place) ? '' : `<input class="in" data-f="f.place" value="${esc(f.place)}" placeholder="${isIC ? 'Club ou parcours' : 'Préciser le lieu'}" aria-label="Lieu">`}
-  ${cap ? `<label class="f">Remarque (facultatif)<input class="in" data-f="f.notes" value="${esc(f.notes)}"></label>` : ''}
+  ${cap ? `<label class="f">Remarque (facultatif)<input class="in" data-f="f.notes" value="${esc(f.notes)}"></label>
+  <label class="f">Verrouiller les désistements<select class="in" data-f="f.lock">${LOCKS.map(([v, l]) => `<option value="${v}" ${String(v) === String(f.lock || 0) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <div class="small">Passé ce délai, un joueur inscrit ne peut plus se retirer lui-même : il doit prévenir le capitaine. S’ajouter reste toujours possible.</div>` : ''}
   ${isSkills(f.type) ? `<label class="f">Règles du comptage<textarea class="in" data-f="f.rules" rows="7" style="resize:vertical;font-family:inherit;line-height:1.45">${esc(has(f.rules) ? f.rules : SKILL_RULES)}</textarea></label>
   <div class="small">Ce texte s’affiche aux joueurs sur la page des résultats. Modifie-le si vos règles diffèrent.</div>` : ''}
   ${U.fErr ? `<div class="err">${esc(U.fErr)}</div>` : ''}
@@ -2164,7 +2201,7 @@ function fillForm(ev) {
     type: ev.type, title: ev.title || '', date: '', time: ev.time || '', end: ev.end || '',
     place: ev.place || '', notes: ev.notes || '', max: ev.max || '',
     format: ev.format === 'foursome' ? 'foursome' : 'single', holes: ev.holes || 18,
-    home: ev.home !== false, club: ev.club || '', slots: [], imp: !!ev.imp
+    home: ev.home !== false, club: ev.club || '', slots: [], imp: !!ev.imp, lock: Number(ev.lock) || 0
   });
   if (ev.free) {
     U.f.guests = (ev.invited || []).filter(k => k !== me());
@@ -2177,7 +2214,7 @@ function fillForm(ev) {
 
 function resetForm() {
   U.dup = false; U.edit = null; U.editType = null;
-  U.f = { max: '', slots: [], type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
+  U.f = { lock: 0, max: '', slots: [], type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
   U.fErr = '';
 }
 const A = {
@@ -2229,6 +2266,9 @@ const A = {
     const k = me(), id = U.sel, ev = getEv(id);
     if (!ev) return;
     if (ev.date < isoToday() && !capView()) return toast('Événement passé : réponses figées.');
+    /* Verrou de desistement : on bloque le retrait, jamais l'inscription. */
+    if (!capView() && v !== 'yes' && (ev.r || {})[k] === 'yes' && lockOn(ev))
+      return toast('Désistements fermés : préviens ton capitaine.');
     if (v === 'no' || !ev.max) return safe(() => updateDoc(evRef(id), { ['r.' + k]: v }));
     safe(() => runTransaction(db, async tx => {
       const snap = await tx.get(evRef(id)); const d = snap.data() || {}; const r = d.r || {};
@@ -2298,6 +2338,19 @@ const A = {
     try { await navigator.clipboard.writeText(txt); toast('Message copié'); }
     catch (e) { toast('Copie impossible sur cet appareil'); }
   },
+  /* Desistement apres verrouillage : le joueur ne connait pas forcement le
+     numero du capitaine, alors on passe par le partage natif — il choisit le
+     destinataire dans son propre WhatsApp. */
+  tellCap: async () => {
+    const ev = getEv(U.sel); if (!ev) return;
+    const txt = [nameOf(me()) + ' — désistement',
+      typeOf(ev.type).l + ' · ' + longDate(ev.date) + (ev.time ? ' · ' + timeText(ev) : ''),
+      '', 'Je ne pourrai finalement pas être là. Désolé pour le dérangement.'].join('\n');
+    try { if (navigator.share) { await navigator.share({ text: txt }); return; } }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(txt); toast('Message copié — colle-le dans WhatsApp'); }
+    catch (e) { toast('Copie impossible sur cet appareil'); }
+  },
   confirmDel: v => { U.confirmDel = v === '1'; render(); },
   doDelete: () => { const id = U.sel; U.view = 'list'; U.sel = null; U.confirmDel = false; render(); safe(() => deleteDoc(evRef(id)), 'Événement supprimé'); },
   fset: v => {
@@ -2318,6 +2371,7 @@ const A = {
     if (f.end) ev.end = f.end;
     if (f.imp) ev.imp = true;
     if (f.notes) ev.notes = f.notes.trim();
+    if (cap && Number(f.lock) > 0) ev.lock = Number(f.lock);
     if (f.type === 'matchplay' || f.type === 'redtide') { ev.format = f.format || 'single'; ev.holes = f.holes || 18; }
     if (isCourse(f.type)) ev.scoring = 'stableford';
     if (isSkills(f.type)) { const r = String(has(f.rules) ? f.rules : SKILL_RULES).trim(); if (r) ev.rules = r; }
@@ -2355,7 +2409,7 @@ const A = {
       // group, invited et sideA/sideB restent intacts.
       const id = U.edit;
       const up = { type: ev.type, title: ev.title, date: ev.date, time: ev.time, place: ev.place };
-      ['end', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
+      ['end', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
       up.home = isTeamMatch(ev.type) ? ev.home : deleteField();
       U.edit = null; U.view = 'detail'; render();
       return safe(() => updateDoc(evRef(id), up), 'Événement modifié');
