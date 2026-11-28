@@ -154,6 +154,7 @@ nav.bot button.on{background:var(--gl);color:var(--gd);font-weight:800}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getMessaging, getToken, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 import { getFirestore, collection, doc, onSnapshot, getDocs, addDoc, updateDoc, deleteDoc, setDoc, query, where, deleteField, arrayUnion, arrayRemove, runTransaction, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ===================== CONFIGURATION ===================== */
@@ -168,7 +169,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v9.6";   // a incrementer a chaque publication
+const VERSION = "v9.8";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -299,8 +300,8 @@ function rankRows(list, better) {
 
 /* ---------- Firebase ---------- */
 const configured = !!firebaseConfig.apiKey;
-let auth, db, auth2;
-if (configured) { const app = initializeApp(firebaseConfig); auth = getAuth(app); db = getFirestore(app); auth2 = getAuth(initializeApp(firebaseConfig, 'creator')); }
+let auth, db, auth2, fbApp;
+if (configured) { fbApp = initializeApp(firebaseConfig); auth = getAuth(fbApp); db = getFirestore(fbApp); auth2 = getAuth(initializeApp(firebaseConfig, 'creator')); }
 const APP_URL = 'https://rwgc-be.github.io/interclub/';
 function genPwd() {
   const U_ = 'ABCDEFGHJKLMNPQRSTUVWXYZ', L_ = 'abcdefghijkmnpqrstuvwxyz', D_ = '23456789', X_ = '!?#*@%+';
@@ -599,7 +600,72 @@ const isStandalone = () => window.matchMedia('(display-mode: standalone)').match
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+let swReg = null;
+if ('serviceWorker' in navigator && location.protocol === 'https:')
+  navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(e => console.warn('SW', e));
+
+/* ---------- notifications push ---------- */
+/* Couche entierement optionnelle : si le navigateur ne sait pas faire, si la
+   permission est refusee ou si rien n'envoie a l'autre bout, l'application se
+   comporte exactement comme sans. Aucune autre fonction n'en depend. */
+const VAPID = 'BOSuk0XrpdopXjKVHCsRFukYmJxucJDlfZH8Bcyy2lsF4b1ezhtH_p4oARtfz0Ysdi-BpMsKItuVAgT0_GwRFaU';
+const pushState = () => {
+  if (!('Notification' in window) || !('serviceWorker' in navigator)) return 'unsupported';
+  if (!window.isSecureContext) return 'unsupported';
+  /* iPhone : le push n'existe que si l'appli est lancee depuis l'icone. */
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (ios && !standalone) return 'ios-browser';
+  if (Notification.permission === 'denied') return 'denied';
+  if (Notification.permission === 'granted') return hasPushToken() ? 'on' : 'granted';
+  return 'off';
+};
+const hasPushToken = () => !!((S.contacts[me()] || {}).push || {}).token;
+async function pushEnable() {
+  try {
+    if (!(await isSupported())) { toast('Ce navigateur ne gère pas les notifications.'); return; }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Notifications refusées. Tu peux revenir dessus dans les réglages du téléphone.'); return render(); }
+    /* Si le service worker ne s'enregistre pas, « ready » n'aboutit jamais :
+       on borne l'attente plutot que de laisser le bouton sans reponse. */
+    const reg = swReg || await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, ko) => setTimeout(() => ko(new Error('service worker indisponible')), 8000))
+    ]);
+    const token = await getToken(getMessaging(fbApp), { vapidKey: VAPID, serviceWorkerRegistration: reg });
+    if (!token) { toast('Jeton non obtenu. Réessaie dans un instant.'); return; }
+    await setDoc(doc(db, 'teams', S.teamId, 'contacts', me()),
+      { push: { token, at: Date.now(), ua: navigator.userAgent.slice(0, 120) } }, { merge: true });
+    toast('Notifications activées sur cet appareil');
+  } catch (e) { console.warn('push', e); toast('Activation impossible : ' + (e.message || e)); }
+  render();
+}
+async function pushDisable() {
+  try {
+    await setDoc(doc(db, 'teams', S.teamId, 'contacts', me()), { push: deleteField() }, { merge: true });
+    toast('Notifications désactivées sur cet appareil');
+  } catch (e) { console.warn('push', e); toast('Impossible : ' + (e.message || e)); }
+  render();
+}
+function vPush() {
+  const st = pushState();
+  const txt = {
+    unsupported: 'Ce navigateur ne gère pas les notifications.',
+    'ios-browser': 'Sur iPhone, ajoute d’abord l’application à l’écran d’accueil, puis ouvre-la depuis son icône. Les notifications ne fonctionnent pas dans un onglet Safari.',
+    denied: 'Tu as refusé les notifications. Pour revenir dessus : réglages du téléphone, notifications, Interclub.',
+    off: 'Reçois une alerte quand ton capitaine publie un mot ou convoque l’équipe. Rien ne part sans ton accord.',
+    granted: 'Permission accordée, mais cet appareil n’est pas encore enregistré.',
+    on: 'Activées sur cet appareil.'
+  }[st];
+  return `<div class="card" style="gap:8px"><div class="toprow"><div class="t14" style="font-weight:800">Notifications</div>
+  ${st === 'on' ? '<span class="pill yes">Activées</span>' : ''}</div>
+  <div class="small">${esc(txt)}</div>
+  ${isAdmin() && S.team.push !== true ? '<div class="small" style="color:var(--or);font-weight:600">En essai : toi seul vois cette carte. Tu l’ouvriras à l’équipe depuis l’onglet Admin.</div>' : ''}
+  ${st === 'off' || st === 'granted' ? '<button class="btn primary" data-a="pushOn">Activer les notifications</button>' : ''}
+  ${st === 'on' ? '<button class="btn" data-a="pushOff">Désactiver sur cet appareil</button>' : ''}
+  ${st === 'on' && isAdmin() ? `<button class="btn" data-a="copyToken">Copier le jeton de cet appareil</button>
+    <div class="small">Pour tester un envoi depuis la console Firebase.</div>` : ''}</div>`;
+}
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; softRender(); });
 window.addEventListener('appinstalled', () => { installEvt = null; toast('App installée sur ton écran d’accueil'); });
 function vInstall() {
@@ -1773,6 +1839,7 @@ function vSquad() {
   ${cap ? vImportBox() : ''}
   ${cap ? vDemoBox() : ''}
   ${(S.team.memberKeys || []).includes(me()) ? `<div class="card" style="gap:8px"><div class="t14" style="font-weight:800">Mon n° de GSM</div><div class="flex" style="align-items:center"><input class="in" type="tel" inputmode="tel" data-f="myPhone" aria-label="Mon numéro de GSM" value="${esc(U.myPhone ?? phoneOf(me()))}"><button class="btn" style="flex:0 0 auto" data-a="saveMyPhone">Enregistrer</button></div><div class="small">Visible uniquement par les capitaines.</div></div>` : ''}
+  ${(S.team.memberKeys || []).includes(me()) && (S.team.push === true || isAdmin()) ? vPush() : ''}
   <button class="link center" data-a="logout">Se déconnecter (${esc(S.user.email)})</button>
   </div>`;
   return html;
@@ -2189,6 +2256,12 @@ function vAdmin() {
     }).join('') || '<div class="li small">Aucun joueur.</div>'}</div>
     <div class="small">Pour créer ou envoyer un accès : ajoute-toi comme capitaine de l’équipe, puis Effectif → fiche du joueur.</div></div>`;
   }
+  const po = S.team && S.team.push === true;
+  if (S.team) html += `<div class="card" style="gap:8px"><div class="toprow"><div class="t14" style="font-weight:800">Notifications</div>
+  <span class="pill ${po ? 'yes' : ''}">${po ? 'Ouvertes à l’équipe' : 'En essai'}</span></div>
+  <div class="small">${po ? 'Chaque joueur voit la carte Notifications en bas de l’effectif et peut les activer sur son téléphone.'
+    : 'La carte Notifications n’est visible que par toi. Ouvre-la à l’équipe une fois que tu auras vérifié qu’un envoi arrive bien.'}</div>
+  <button class="btn ${po ? '' : 'primary'}" data-a="togglePush">${po ? 'Remettre en essai' : 'Ouvrir à l’équipe'}</button></div>`;
   html += vBackup();
   return html + `<button class="link center" data-a="logout">Se déconnecter (${esc(S.user.email)})</button><div class="small center">${VERSION}</div></div>`;
 }
@@ -2697,6 +2770,17 @@ const A = {
       if (phoneOf(k) || pwdOf(k)) await setContact(k, { left: Date.now() });
     }, 'Joueur retiré — ses accès restent mémorisés');
   },
+  togglePush: () => { const on = S.team.push === true;
+    safe(() => updateDoc(doc(db, 'teams', S.teamId), { push: on ? deleteField() : true }),
+      on ? 'Notifications remises en essai' : 'Notifications ouvertes à l’équipe'); },
+  copyToken: async () => {
+    const t = ((S.contacts[me()] || {}).push || {}).token || '';
+    if (!t) return toast('Aucun jeton sur cet appareil.');
+    try { await navigator.clipboard.writeText(t); toast('Jeton copié'); }
+    catch (e) { toast('Copie impossible — jeton : ' + t.slice(0, 24) + '…'); }
+  },
+  pushOn: () => pushEnable(),
+  pushOff: () => pushDisable(),
   saveMyPhone: () => { const ph = (U.myPhone ?? phoneOf(me())).trim(); if (!okPhone(ph)) return toast('N° de GSM invalide.'); U.myPhone = undefined; safe(() => setPhone(me(), ph), 'GSM enregistré'); },
   editTitle: () => {
     const t = S.team; U.titleEdit = true; U.msgAllDel = false;
