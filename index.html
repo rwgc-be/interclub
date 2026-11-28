@@ -168,7 +168,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v9.5";   // a incrementer a chaque publication
+const VERSION = "v9.6";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -258,7 +258,14 @@ const isMPt = t => t === 'matchplay' || t === 'redtide' || isTeamMatch(t);
 /* Interclub et match amical partagent toute leur mecanique :
    adversaire, domicile/exterieur, parties et score d'equipe. */
 const isTeamMatch = t => t === 'interclub' || t === 'friendly';
-const holesOf = e => isCourse(e.type) ? (e.type === 'course18' ? 18 : 9) : (e.holes || 18);
+/* Une competition du club se joue soit en stroke play, soit en match play.
+   Le mode choisi a la creation decide de ce que l'evenement porte : des
+   scores, ou des departs et des matchs. Les fonctions de comportement
+   raisonnent donc sur le type EFFECTIF, pas sur le type affiche. */
+const efType = e => !e ? e : e.type === 'rwgc'
+  ? (e.mode === 'match' ? 'matchplay' : (Number(e.holes) === 9 ? 'course9' : 'course18'))
+  : e.type;
+const holesOf = e => isCourse(efType(e)) ? (efType(e) === 'course18' ? 18 : 9) : (e.holes || 18);
 const pad = n => String(n).padStart(2, '0');
 const isoToday = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 const dt = iso => new Date(iso + 'T12:00:00');
@@ -279,6 +286,7 @@ const slotLabel = e => shortDate(e.date) + (e.time ? ' · ' + e.time : '');
 const timeText = e => !e.time ? '' : e.time + (e.end ? ' – ' + e.end : '');
 function typeText(e) {
   if (e.type === 'matchplay' || e.type === 'redtide') return typeOf(e.type).l + ' ' + (e.format === 'foursome' ? 'foursome' : 'simple') + ' · ' + (e.holes || 18) + ' trous';
+  if (e.type === 'rwgc') return typeOf(e.type).l + ' · ' + (e.mode === 'match' ? 'match play' : 'Stableford');
   if (isCourse(e.type)) return typeOf(e.type).l + ' · Stableford';
   if (isTeamMatch(e.type)) return typeOf(e.type).l + ' · ' + (e.home === false ? 'extérieur' : 'domicile') + ' · ' + (e.holes || 18) + ' trous';
   return typeOf(e.type).l;
@@ -534,7 +542,7 @@ function computeStats() {
       const inv = ev.free ? (ev.invited || []).includes(k) : memberKeys.includes(k);
       if (inv) { S2[k].conv++; if (ev.r && ev.r[k] === 'yes') S2[k].yes++; }
     });
-    if (isMPt(ev.type)) {
+    if (isMPt(efType(ev))) {
       Object.entries(ev.extra || {}).forEach(([k, e]) => {
         const B = S2[k] && S2[k].pb; if (!B || !e) return;
         if (!has(e.pars) && !has(e.birdies)) return;
@@ -558,7 +566,7 @@ function computeStats() {
         }));
       });
     }
-    if (isSkills(ev.type)) {
+    if (isSkills(efType(ev))) {
       Object.entries(ev.scores || {}).forEach(([k, v]) => {
         const K2 = S2[k] && S2[k].sk; if (!K2 || !v || typeof v !== 'object') return;
         if (!has(v.a) && !has(v.p)) return;
@@ -567,7 +575,7 @@ function computeStats() {
         S2[k].hist.push({ date: ev.date, title: ev.title, tag: 'Approche et putting', label: t + ' pts (' + a + ' + ' + pp + ')', cls: '' });
       });
     }
-    if (isCourse(ev.type)) {
+    if (isCourse(efType(ev))) {
       const h = holesOf(ev);
       Object.entries(ev.scores || {}).forEach(([k, v]) => {
         if (!has(v) || isNaN(Number(v)) || !S2[k]) return;
@@ -1388,7 +1396,7 @@ function vParticipation(ev, my) {
     : `<button class="btn ${my === 'no' ? 'selno' : ''}" data-a="setMine" data-v="no">Absent</button>`;
   /* Match play : les boutons passent sur une demi-largeur, l'autre moitie
      ouvre l'ecran des departs. */
-  const body = flHas(ev.type)
+  const body = flHas(efType(ev))
     ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:stretch">
         <div style="display:flex;flex-direction:column;gap:8px">${yesBtn}${noBtn}</div>${flTile(ev)}</div>`
     : `<div class="flex">${yesBtn}${noBtn}</div>`;
@@ -1423,13 +1431,13 @@ function vDetail(ev) {
      d'ecrire que r, scores, extra et parties. */
   const canCancel = cap && !ev.free;
   let resSummary = '';
-  if (isMPt(ev.type)) {
+  if (isMPt(efType(ev))) {
     const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []);
     resSummary = P.length ? P.filter(p => p.outcome).length + ' / ' + P.length + ' parties saisies' : 'Aucune partie';
-  } else if (isCourse(ev.type)) {
+  } else if (isCourse(efType(ev))) {
     const ys = pool.filter(k => r[k] === 'yes');
     resSummary = ys.length ? ys.filter(k => has((ev.scores || {})[k])).length + ' / ' + ys.length + ' scores saisis' : 'Aucun joueur confirmé';
-  } else if (isSkills(ev.type)) {
+  } else if (isSkills(efType(ev))) {
     const ys = pool.filter(k => r[k] === 'yes'), sc = ev.scores || {};
     const done = ys.filter(k => { const v = sc[k] || {}; return has(v.a) || has(v.p); }).length;
     resSummary = ys.length ? done + ' / ' + ys.length + ' totaux saisis' : 'Aucun joueur confirmé';
@@ -1462,7 +1470,7 @@ function vDetail(ev) {
   ${ev.free && ev.sideA ? `<div class="card vs"><div class="t14 center">${ev.sideA.map(k => esc(nameOf(k))).join('<br>')}</div><div class="small" style="font-weight:800">VS</div><div class="t14 center">${ev.sideB.map(k => esc(nameOf(k))).join('<br>')}</div></div>` : ''}
   ${concerned && !ev.cancel ? vParticipation(ev, my) : ''}
   ${ev.group && !ev.cancel ? vSlots(ev) : ''}
-  ${(isGolf(ev.type) || isSkills(ev.type)) && !ev.cancel ? `<button class="ev" data-a="openResults" style="padding:14px 16px;border-radius:18px">
+  ${(isGolf(efType(ev)) || isSkills(efType(ev))) && !ev.cancel ? `<button class="ev" data-a="openResults" style="padding:14px 16px;border-radius:18px">
     <span style="width:40px;height:40px;flex-shrink:0;border-radius:12px;background:var(--gl);color:var(--gd);display:flex;align-items:center;justify-content:center">${ICON.trophy}</span>
     <span class="grow"><span class="t15" style="font-weight:800">Résultats</span><span class="small">${esc(resSummary)}</span></span>${ICON.chev}</button>` : ''}
   <div style="display:flex;flex-direction:column;gap:10px">
@@ -1533,7 +1541,7 @@ function vResults(ev) {
   let html = `<div class="top"><div><button class="back" data-a="backDetail">${ICON.back}Événement</button></div>
   <div style="display:flex;flex-direction:column;gap:4px"><h2>Résultats</h2><div class="t14">${esc(ev.title)}</div><div class="small">${esc(typeText(ev))} · ${longDate(ev.date)}</div></div></div>
   <div class="scroll" id="scroll" style="gap:14px">`;
-  if (isMPt(ev.type)) {
+  if (isMPt(efType(ev))) {
     const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []);
     const inParty = pt => [...(pt.a || []), ...(Array.isArray(pt.b) ? pt.b : [])].includes(mk);
     const canRes = ev.free ? (ev.invited || []).includes(mk) : cap;
@@ -1599,7 +1607,7 @@ function vResults(ev) {
       <div class="small">Nombre de trous joués en par et en birdie. Ces chiffres n'entrent pas dans le résultat de la rencontre.</div>`;
     }
   }
-  if (isSkills(ev.type)) {
+  if (isSkills(efType(ev))) {
     const pool = ev.free ? (ev.invited || []) : (S.team.memberKeys || []);
     const ys = pool.filter(k => (ev.r || {})[k] === 'yes');
     const sc = ev.scores || {};
@@ -1619,7 +1627,7 @@ function vResults(ev) {
     }).join('') || '<div class="li small">Aucun joueur n’a confirmé sa participation.</div>'}</div>
     <div class="small">Deux totaux par joueur : approche puis putting. ${cap ? 'Le capitaine saisit tous les totaux ; chaque joueur saisit le sien.' : 'Tu saisis tes totaux ; le classement se met à jour.'} Enregistré dès que tu quittes la case.</div>`;
   }
-  if (isCourse(ev.type)) {
+  if (isCourse(efType(ev))) {
     const pool = ev.free ? (ev.invited || []) : (S.team.memberKeys || []);
     const ys = pool.filter(k => (ev.r || {})[k] === 'yes');
     const sc = ev.scores || {}, ex = ev.extra || {};
@@ -1656,12 +1664,15 @@ function vAdd() {
   const f = U.f;
   const others = members().filter(p => p.k !== me());
   const opts = sel => `<option value="">Choisir…</option>` + others.map(p => `<option value="${esc(p.k)}" ${p.k === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
-  const isMatch = f.type === 'matchplay' || f.type === 'redtide', isIC = isTeamMatch(f.type);
+  const isRW = f.type === 'rwgc', rwMatch = isRW && f.mode === 'match';
+  const isMatch = f.type === 'matchplay' || f.type === 'redtide' || rwMatch, isIC = isTeamMatch(f.type);
   return `<div class="top"><div class="toprow"><button class="back" style="color:var(--mut)" data-a="backList">Annuler</button><div class="t15" style="font-weight:800">${U.edit ? 'Modifier' : cap ? 'Nouvel événement' : 'Nouvelle partie'}</div><button class="back" data-a="saveEvent">${U.edit ? 'Enregistrer' : 'Créer'}</button></div></div>
   <div class="scroll" id="scroll" style="gap:16px">
   ${U.edit ? `<div class="small">Les réponses des joueurs et les résultats déjà saisis sont conservés.${!cap ? ' Les joueurs de la partie ne sont pas modifiables ici.' : ''}</div>` : ''}
   ${U.dup ? `<div class="small">Copie de « ${esc(U.f.title || typeOf(U.f.type).l)} » : choisis la nouvelle date. Les réponses et les résultats ne sont pas repris.</div>` : ''}
   <label class="f">Type<select class="in" data-f="f.type" data-r="1">${types.map(t => `<option value="${t.v}" ${t.v === f.type ? 'selected' : ''}>${t.l}</option>`).join('')}</select></label>
+  ${isRW ? `<div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)">Comment se joue-t-elle ?<div class="row2"><button class="btn ${!rwMatch ? 'sel' : ''}" data-a="fset" data-v="mode:stroke">Stroke play</button><button class="btn ${rwMatch ? 'sel' : ''}" data-a="fset" data-v="mode:match">Match play</button></div>
+    <div class="small" style="font-weight:500">${rwMatch ? 'Départs, appariements et résultats de match, comptés dans les classements match play.' : 'Chaque joueur saisit son score ; le classement se fait en Stableford.'}</div></div>` : ''}
   ${U.edit && U.editType && f.type !== U.editType ? `<div class="small" style="color:var(--or);font-weight:700">Type changé : ${esc(typeOf(U.editType).l)} → ${esc(typeOf(f.type).l)}.${evHasResults(getEv(U.edit)) ? ' Les résultats déjà saisis seront masqués tant que ce type est actif ; ils réapparaissent si tu reviens en arrière.' : ''}</div>` : ''}
   ${isIC ? `<label class="f">${f.type === 'friendly' ? 'Équipe adverse' : 'Club adverse'}<input class="in" data-f="f.club" value="${esc(f.club)}"></label>
     <div class="row2"><button class="btn ${f.home !== false ? 'sel' : ''}" data-a="fset" data-v="home:1">Domicile</button><button class="btn ${f.home === false ? 'sel' : ''}" data-a="fset" data-v="home:0">Extérieur</button></div>` : ''}
@@ -2241,7 +2252,7 @@ function fillForm(ev) {
     type: ev.type, title: ev.title || '', date: '', time: ev.time || '', end: ev.end || '',
     place: ev.place || '', notes: ev.notes || '', max: ev.max || '',
     format: ev.format === 'foursome' ? 'foursome' : 'single', holes: ev.holes || 18,
-    home: ev.home !== false, club: ev.club || '', slots: [], imp: !!ev.imp, lock: Number(ev.lock) || 0
+    home: ev.home !== false, club: ev.club || '', slots: [], imp: !!ev.imp, lock: Number(ev.lock) || 0, mode: ev.mode === 'match' ? 'match' : 'stroke'
   });
   if (ev.free) {
     U.f.guests = (ev.invited || []).filter(k => k !== me());
@@ -2254,7 +2265,7 @@ function fillForm(ev) {
 
 function resetForm() {
   U.dup = false; U.edit = null; U.editType = null;
-  U.f = { lock: 0, max: '', slots: [], type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
+  U.f = { lock: 0, mode: 'stroke', max: '', slots: [], type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
   U.fErr = '';
 }
 const A = {
@@ -2424,7 +2435,8 @@ const A = {
     if (f.notes) ev.notes = f.notes.trim();
     if (cap && Number(f.lock) > 0) ev.lock = Number(f.lock);
     if (f.type === 'matchplay' || f.type === 'redtide') { ev.format = f.format || 'single'; ev.holes = f.holes || 18; }
-    if (isCourse(f.type)) ev.scoring = 'stableford';
+    if (isCourse(efType(f))) ev.scoring = 'stableford';
+    if (f.type === 'rwgc') ev.mode = f.mode === 'match' ? 'match' : 'stroke';
     if (isSkills(f.type)) { const r = String(has(f.rules) ? f.rules : SKILL_RULES).trim(); if (r) ev.rules = r; }
     if (cap) {
       if (isTeamMatch(f.type)) {
@@ -2460,7 +2472,7 @@ const A = {
       // group, invited et sideA/sideB restent intacts.
       const id = U.edit;
       const up = { type: ev.type, title: ev.title, date: ev.date, time: ev.time, place: ev.place };
-      ['end', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
+      ['end', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock', 'mode'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
       up.home = isTeamMatch(ev.type) ? ev.home : deleteField();
       U.edit = null; U.view = 'detail'; render();
       return safe(() => updateDoc(evRef(id), up), 'Événement modifié');
