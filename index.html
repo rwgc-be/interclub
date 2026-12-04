@@ -104,6 +104,9 @@ h2{margin:0;font-size:23px;font-weight:800;letter-spacing:-.4px}
 .today i{flex:1;height:2px;background:var(--g);border-radius:1px}
 .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px}
 .list{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+/* Sans ceci, le display:flex ci-dessous l'emporte sur l'attribut hidden et la
+   recherche ne masque rien. */
+[hidden]{display:none!important}
 .li{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #F0F0EA;width:100%;background:#fff;border-left:none;border-right:none;border-top:none;text-align:left}
 .li:last-child{border-bottom:none}
 .av{width:34px;height:34px;border-radius:17px;background:var(--grey);color:var(--ink2);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -169,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v10.0";   // a incrementer a chaque publication
+const VERSION = "v10.2";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -704,6 +707,8 @@ function render() {
   const host = sc2 || root.querySelector('.auth');
   if (host) host.insertAdjacentHTML('beforeend', LEGAL);
   if (sc2 && keep !== null) sc2.scrollTop = keep;
+  /* Le DOM vient d'etre reconstruit : la recherche en cours doit etre reappliquee. */
+  if (U.tab === 'squad') sqFilter();
   if (U.todayScroll && U.tab === 'agenda' && U.view === 'list') {
     const mark = document.getElementById('today-mark');
     if (sc2 && mark) { sc2.scrollTop = mark.offsetTop - sc2.offsetTop - 4; U.todayScroll = false; }
@@ -1038,7 +1043,6 @@ function vNav() {
 }
 
 /* Statut suivant dans le cycle A repondre -> Present -> Absent. */
-const nextR = v => v === 'none' ? 'yes' : v === 'yes' ? 'no' : 'none';
 /* Changer le statut de quelqu'un d'autre demande confirmation : sur une
    longue liste qu'on fait defiler au doigt, un appui involontaire passe
    inapercu. Sa propre ligne reste directe. */
@@ -1358,8 +1362,11 @@ function flTile(ev) {
 function flReplBox(ev, f, j) {
   const out = (f.p || [])[j], placed = flPlaced(ev);
   const pool = ev.free ? (ev.invited || []) : (S.team.memberKeys || []);
+  /* Les joueurs libres d'abord : c'est le cas courant, et la liste des places
+     est longue des que tout le monde a son depart. */
   const cands = pool.filter(k => (ev.r || {})[k] === 'yes' && k !== out)
-    .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'fr'));
+    .sort((a, b) => (placed.includes(a) - placed.includes(b))
+      || nameOf(a).localeCompare(nameOf(b), 'fr'));
   return `<div class="panel" style="gap:8px"><div class="t14" style="font-weight:800">Remplacer ${esc(nameOf(out))}</div>
   ${cands.length ? `<div class="small">Un joueur déjà placé échange sa place avec ${esc(nameOf(out))}.</div>
     <div class="list">${cands.map(k => `<button class="li click" data-a="flRepl" data-v="${esc(k)}">
@@ -1564,13 +1571,18 @@ function vDetail(ev) {
     <span class="grow"><span class="t15" style="font-weight:800">Résultats</span><span class="small">${esc(resSummary)}</span></span>${ICON.chev}</button>` : ''}
   <div style="display:flex;flex-direction:column;gap:10px">
     <div class="toprow"><div style="font-size:16px;font-weight:800">Réponses</div><div class="small">${yes}${ev.max ? ' / ' + ev.max : ''} présents · ${no} absents · ${pool.length - yes - no} sans réponse</div></div>
-    ${canSet ? `<div class="small">Capitaine : touche le statut d’un joueur pour le changer (À répondre → Présent → Absent). Un deuxième appui confirme.</div>` : ''}
+    ${canSet ? `<div class="small">Capitaine : touche le statut d’un joueur, puis choisis présent, absent ou à répondre.</div>` : ''}
     <div class="list">${rows.map(x => {
-      const ask = U.askCycle === x.k, nxt = nextR(x.v);
-      return `<div class="li" style="${ask ? 'background:var(--gl)' : ''}"><div class="av">${esc(initials(nameOf(x.k)))}</div><div class="grow t14" style="font-weight:600">${esc(nameOf(x.k))}${x.k === mk ? ' (toi)' : ''}${ask ? `<span class="small" style="font-weight:600">Le marquer <b>${ST[nxt].toLowerCase()}</b> ?</span>` : ''}</div>
+      const ask = U.askCycle === x.k;
+      /* Choix direct plutot qu'un cycle : marquer un joueur absent demandait
+         deux allers-retours et personne ne devinait qu'il fallait toucher
+         deux fois. Le premier appui ne change rien, il ouvre le choix. */
+      return `<div class="li" style="${ask ? 'background:var(--gl);flex-wrap:wrap' : ''}"><div class="av">${esc(initials(nameOf(x.k)))}</div><div class="grow t14" style="font-weight:600">${esc(nameOf(x.k))}${x.k === mk ? ' (toi)' : ''}</div>
       ${!canSet ? `<span class="pill ${x.v}">${ST[x.v]}</span>`
-        : ask ? `<button class="pill click" data-a="askCycle" data-v="">Non</button><button class="pill ${nxt} click" data-a="cycle" data-v="${esc(x.k)}" style="margin-left:4px">Oui</button>`
-        : `<button class="pill ${x.v} click" data-a="${needAsk(ev, x.k) ? 'askCycle' : 'cycle'}" data-v="${esc(x.k)}" aria-label="Changer la présence de ${esc(nameOf(x.k))}">${ST[x.v]}</button>`}</div>`;
+        : ask ? `<button class="pill click" data-a="askCycle" data-v="" aria-label="Fermer">Fermer</button>`
+        : `<button class="pill ${x.v} click" data-a="${needAsk(ev, x.k) ? 'askCycle' : 'cycle'}" data-v="${esc(x.k)}" aria-label="Changer la présence de ${esc(nameOf(x.k))}">${ST[x.v]}</button>`}
+      ${ask ? `<div class="flex" style="width:100%;gap:6px;margin-top:8px">${['yes', 'no', 'none'].map(s =>
+        `<button class="btn ${x.v === s ? 'sel' : ''}" style="padding:0 8px" data-a="setR" data-v="${esc(x.k)}|${s}">${ST[s]}</button>`).join('')}</div>` : ''}</div>`;
     }).join('') || '<div class="li small">Aucun joueur.</div>'}</div>
   </div>
   ${!ev.cancel && U.justCreated ? `<div class="newbox"><div class="t14" style="font-weight:800">${ev.open ? 'Appel lancé' : 'Événement créé'}</div>
@@ -1804,8 +1816,27 @@ function vAdd() {
 }
 
 /* ---------- squad ---------- */
+/* Recherche : on n'appelle pas render() a chaque frappe, qui reconstruit tout
+   le DOM et ferait perdre le curseur. On masque les lignes sur place. */
+const sqFold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const sqHcp = h => { const n = parseFloat(String(h || '').replace(',', '.')); return isNaN(n) ? Infinity : n; };
+function sqFilter() {
+  const list = document.getElementById('sqList'); if (!list) return;
+  const q = sqFold(U.sqQ).trim();
+  let n = 0;
+  list.querySelectorAll('[data-nom]').forEach(el => {
+    const ok = !q || el.dataset.nom.includes(q);
+    el.hidden = !ok; if (ok) n++;
+  });
+  const vide = document.getElementById('sqVide');
+  if (vide) vide.hidden = n > 0;
+  const cpt = document.getElementById('sqCount');
+  if (cpt) cpt.textContent = q ? '· ' + n + ' affiché' + (n > 1 ? 's' : '') + ' sur ' + list.querySelectorAll('[data-nom]').length : '';
+}
 function vSquad() {
-  const cap = capView(); const St = computeStats(); const M = members();
+  const cap = capView(); const St = computeStats();
+  const M = members();
+  if (U.sqSort === 'hcp') M.sort((a, b) => sqHcp(a.hcp) - sqHcp(b.hcp) || a.name.localeCompare(b.name, 'fr'));
   const nEv = S.events.filter(e => !e.free).length;
   let html = vHeader('Effectif', cap ? 'addMember' : null, 'Ajouter un joueur') + `<div class="scroll" id="scroll">
   <div class="card" style="flex-direction:row;justify-content:space-between;align-items:center;padding:14px 16px">
@@ -1853,11 +1884,17 @@ function vSquad() {
     const miss = M.filter(p => ['none', 'tosend'].includes(accessState(p.k)));
     if (miss.length) html += `<div class="small" style="background:var(--orl);color:var(--or);border-radius:12px;padding:10px 12px;font-weight:600">${miss.length} joueur${miss.length > 1 ? 's' : ''} sans accès envoyé. Touche un joueur marqué « Pas d’accès » ou « À envoyer » pour lui créer et envoyer ses accès.</div>`;
   }
-  html += `<div class="toprow small" style="padding:0 4px;font-weight:700"><span>Joueur</span><span>Présences</span></div>
-  <div class="list">${M.map(p => {
+  html += `<div class="flex" style="align-items:center;gap:8px">
+    <input class="in" type="search" data-f="sqQ" placeholder="Chercher un joueur" aria-label="Chercher un joueur" value="${esc(U.sqQ || '')}">
+    <button class="btn ${U.sqSort === 'hcp' ? '' : 'sel'}" style="flex:0 0 auto;padding:0 12px" data-a="sqSort" data-v="name">Nom</button>
+    <button class="btn ${U.sqSort === 'hcp' ? 'sel' : ''}" style="flex:0 0 auto;padding:0 12px" data-a="sqSort" data-v="hcp">HCP</button>
+  </div>
+  <div class="toprow small" style="padding:0 4px;font-weight:700"><span>Joueur <span id="sqCount" style="font-weight:600;color:var(--mut)"></span></span><span>Présences</span></div>
+  <div class="list" id="sqList">${M.map(p => {
     const x = St[p.k]; const inner = `<div class="av">${esc(initials(p.name))}</div><div class="grow"><span class="t14">${esc(p.name)}${p.k === me() ? ' (toi)' : ''}</span><span class="small">HCP ${esc(p.hcp || '—')}${(S.team.captains || []).includes(p.k) ? ' · capitaine' : ''}${S.team.members[p.k].demo ? ' · <b style="color:var(--or)">fictif</b>' : ''}${cap && phoneOf(p.k) ? ' · ' + esc(phoneOf(p.k)) : ''}${cap && guardOf(p.k).phone ? ' · parent ' + esc(guardOf(p.k).phone) : ''}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">${cap && accessState(p.k) && accessState(p.k) !== 'sent' ? `<span class="pill ${ACCESS_BADGE[accessState(p.k)][1]}" style="font-size:11px;padding:3px 8px">${ACCESS_BADGE[accessState(p.k)][0]}</span>` : ''}<span class="t14" style="font-size:13px">${x ? x.yes + ' / ' + x.conv : ''}</span></div>`;
-    return cap ? `<button class="li" data-a="editMember" data-v="${esc(p.k)}">${inner}</button>` : `<div class="li">${inner}</div>`;
-  }).join('') || '<div class="li small">Aucun joueur.</div>'}</div>
+    const nom = esc(sqFold(p.name));
+    return cap ? `<button class="li" data-nom="${nom}" data-a="editMember" data-v="${esc(p.k)}">${inner}</button>` : `<div class="li" data-nom="${nom}">${inner}</div>`;
+  }).join('') || '<div class="li small">Aucun joueur.</div>'}<div class="li small" id="sqVide" hidden>Aucun joueur à ce nom.</div></div>
   ${cap ? '<div class="small">Le bouton + crée le compte du joueur avec un mot de passe aléatoire, à lui envoyer par WhatsApp. Touche un joueur pour modifier ses infos ou lui renvoyer ses accès.</div>' : ''}
   ${cap ? vImportBox() : ''}
   ${cap ? vDemoBox() : ''}
@@ -2439,6 +2476,16 @@ const A = {
   addSlot: () => { U.f.slots = (U.f.slots || []).concat([{ date: U.f.date || '', time: '' }]); render(); },
   delSlot: i => { U.f.slots.splice(Number(i), 1); render(); },
   askCycle: v => { U.askCycle = v || null; render(); },
+  setR: v => {
+    const i = String(v).lastIndexOf('|'), k = String(v).slice(0, i), s = String(v).slice(i + 1);
+    const ev = getEv(U.sel); U.askCycle = null;
+    if (!ev) return render();
+    const av = (ev.r || {})[k] || 'none';
+    if (s === av) return render();
+    if (s === 'yes' && ev.max && isFull(ev)) toast('Attention : maximum dépassé (' + ev.max + ')');
+    render();
+    safe(() => updateDoc(evRef(U.sel), { ['r.' + k]: s === 'none' ? deleteField() : s }));
+  },
   msgDel: v => { U.msgDel = v === '1'; render(); },
   msgAllDel: v => { U.msgAllDel = v === '1'; render(); },
   msgClearAll: () => {
@@ -2639,6 +2686,7 @@ const A = {
   flFour: i => { const ev = getEv(U.sel); const F = flOf(ev).map(x => Object.assign({}, x));
     const f = F[Number(i)]; if (!f) return; if (f.f) delete f.f; else f.f = 1;
     safe(() => updateDoc(evRef(ev.id), { flights: F, parties: flSync(ev, F) })); },
+  sqSort: v => { U.sqSort = v === 'hcp' ? 'hcp' : 'name'; render(); },
   flReplOpen: v => { U.flRepl = String(v); render(); },
   flReplCancel: () => { U.flRepl = null; render(); },
   flRepl: k => {
@@ -3054,6 +3102,8 @@ function setField(el) {
   }
   else if (f === 'shareInApp') U.shareInApp = el.checked;
   else if (f === 'flFour') { U.flFour = el.checked; render(); return; }
+  /* Pas de render() : il reconstruit le DOM et le champ perdrait le curseur. */
+  else if (f === 'sqQ') { U.sqQ = el.value; sqFilter(); return; }
   else if (f.startsWith('tiDate.')) {
     const [, k, side] = f.split('.');
     U.tiDates = U.tiDates || {};
