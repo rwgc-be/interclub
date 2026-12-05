@@ -172,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v10.2";   // a incrementer a chaque publication
+const VERSION = "v10.3";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -1350,7 +1350,7 @@ function flRetime(ev, list) {
 }
 function flTile(ev) {
   const F = flOf(ev), mine = flMine(ev);
-  const sub = !F.length ? (capView() ? 'À composer' : 'Pas encore composés')
+  const sub = !F.length ? (flBoss(ev) ? 'À composer' : 'Pas encore composés')
     : mine >= 0 ? 'Ton départ · ' + (F[mine].t || 'heure à fixer')
     : F.length + ' départ' + (F.length > 1 ? 's' : '');
   return `<button class="ev" data-a="openFlights" style="padding:12px 14px;border-radius:18px;border:2px solid var(--g);flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;text-align:left">
@@ -1380,7 +1380,7 @@ function flReplBox(ev, f, j) {
   <button class="btn" data-a="flReplCancel">Annuler</button></div>`;
 }
 function vFlights(ev) {
-  const cap = capView(), mk = me(), F = flOf(ev);
+  const cap = flBoss(ev), mk = me(), F = flOf(ev);
   const pool = ev.free ? (ev.invited || []) : (S.team.memberKeys || []);
   const present = pool.filter(k => (ev.r || {})[k] === 'yes');
   const placed = flPlaced(ev);
@@ -2652,9 +2652,11 @@ const A = {
   /* departs (flys) */
   openFlights: () => {
     U.view = 'flights'; U.flNew = []; U.flFour = false; U.flErr = ''; U.flRepl = null; render();
-    /* Rattrapage des departs composes avant que les parties ne soient liees. */
+    /* Les parties naissent des departs. Ce rattrapage ne peut pas rester
+       reserve au capitaine : sans lui, aucun bouton Saisir n'apparait, et sur
+       un appel a tous aucun capitaine ne passe jamais. */
     const ev = getEv(U.sel);
-    if (ev && capView() && flOf(ev).length) {
+    if (ev && flOf(ev).length) {
       const P = flSync(ev, flOf(ev));
       if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
     }
