@@ -1285,6 +1285,9 @@ const capList = () => { const n = (S.team.captains || []).filter(k => k !== me()
    Le capitaine reordonne les joueurs pour changer qui affronte qui. */
 const FL_GAP = 10;
 const flHas = t => t === 'matchplay' || t === 'redtide';
+/* Qui compose les departs : le capitaine, et sur un appel a tous celui qui a
+   lance l'evenement — sinon personne ne les composerait jamais. */
+const flBoss = ev => capView() || !!(ev && ev.free && ev.org === me());
 const flOf = ev => Array.isArray(ev.flights) ? ev.flights : [];
 const flPlaced = ev => flOf(ev).reduce((a, f) => a.concat(f.p || []), []);
 const flMine = ev => flOf(ev).findIndex(f => (f.p || []).includes(me()));
