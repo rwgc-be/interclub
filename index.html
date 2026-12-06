@@ -363,7 +363,13 @@ const U = S.ui;
 const me = () => S.user ? K(S.user.email) : '';
 const isAdmin = () => !!S.user && ADMINS.map(e => e.toLowerCase()).includes(S.user.email.toLowerCase());
 // L'admin a les droits de gestion (vue capitaine) dans toutes les équipes, sans figurer dans la liste des capitaines
-const isCapReal = () => !!S.team && (isAdmin() || (S.team.captains || []).includes(me()));
+/* Un adjoint a les memes acces qu'un capitaine. Il vit dans sa propre liste :
+   ainsi les regles peuvent lui interdire de toucher a 'captains', donc de
+   retirer un capitaine principal, sans condition a verifier nulle part. */
+const deputies = () => (S.team && S.team.deputies) || [];
+const isDeputy = k => deputies().includes(k);
+const allCaps = () => (S.team ? (S.team.captains || []) : []).concat(deputies());
+const isCapReal = () => !!S.team && (isAdmin() || allCaps().includes(me()));
 const capView = () => isCapReal() && U.roleView === 'cap';
 const members = () => Object.entries((S.team && S.team.members) || {}).map(([k, m]) => ({ k, name: m.name || k, hcp: m.hcp || '', email: m.email || '', demo: !!m.demo })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 const nameOf = k => (S.team && S.team.members && S.team.members[k] && S.team.members[k].name) || (String(k).includes(',') ? String(k).replace(/,/g, '.') : k);
@@ -1272,7 +1278,7 @@ function lockWhen(ev) {
 }
 const lockText = ev => lockOn(ev) ? 'Désistements fermés depuis le ' + lockWhen(ev) : '';
 /* Noms des capitaines, pour dire au joueur a qui s'adresser. */
-const capList = () => { const n = (S.team.captains || []).filter(k => k !== me()).map(nameOf);
+const capList = () => { const n = allCaps().filter(k => k !== me()).map(nameOf);
   return n.length < 2 ? (n[0] || '') : n.slice(0, -1).join(', ') + ' ou ' + n[n.length - 1]; };
 
 /* ---------- departs (flys) ---------- */
@@ -1844,7 +1850,7 @@ function vSquad() {
   let html = vHeader('Effectif', cap ? 'addMember' : null, 'Ajouter un joueur') + `<div class="scroll" id="scroll">
   <div class="card" style="flex-direction:row;justify-content:space-between;align-items:center;padding:14px 16px">
     <div><div style="font-size:22px;font-weight:800">${M.length} joueurs</div><div class="small">Effectif ouvert, sans limite</div></div>
-    <div style="text-align:right"><div style="font-size:13px;font-weight:800;color:var(--g)">${(S.team.captains || []).length > 1 ? 'Capitaines' : 'Capitaine'}</div><div class="small">${esc((S.team.captains || []).map(nameOf).join(', ') || '—')}</div></div>
+    <div style="text-align:right"><div style="font-size:13px;font-weight:800;color:var(--g)">${allCaps().length > 1 ? 'Capitaines' : 'Capitaine'}</div><div class="small">${esc(allCaps().map(nameOf).join(', ') || '—')}</div></div>
   </div>`;
   if (cap) {
     const pend = S.requests.filter(r => !(S.team.memberKeys || []).includes(r.key));
@@ -1879,6 +1885,14 @@ function vSquad() {
       : (S.contacts[U.mEdit] || {}).hasAccount
         ? '<div class="small" style="border-top:1px solid var(--line);padding-top:10px">Ce joueur a son propre compte (créé avant) : l’app ne connaît pas son mot de passe. S’il l’oublie, demande à l’admin de supprimer son compte dans Firebase, puis fais « Créer son accès ».</div>'
         : `<div style="border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px"><div class="t14" style="font-weight:800">Accès du joueur</div><div class="small">Pas encore de compte. Crée-le, puis envoie-lui ses accès.</div><button class="btn primary" data-a="createAccess" data-v="${esc(U.mEdit)}">Créer son accès</button></div>`) : ''}
+    ${!isNew && !(S.team.captains || []).includes(U.mEdit) && U.mEdit !== me() && !(S.team.members[U.mEdit] || {}).demo ? `
+    <div style="border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+      <div class="t14" style="font-weight:800">Capitaine adjoint</div>
+      <div class="small">${isDeputy(U.mEdit)
+        ? 'Il a les mêmes accès que toi : composer les départs, saisir les résultats, gérer les réponses et l’effectif. Il ne peut pas retirer un capitaine.'
+        : 'Lui donner les mêmes accès qu’à toi, sauf celui de retirer un capitaine.'}</div>
+      <button class="btn ${isDeputy(U.mEdit) ? 'danger' : ''}" data-a="toggleDeputy" data-v="${esc(U.mEdit)}">${isDeputy(U.mEdit) ? 'Retirer le rôle d’adjoint' : 'Nommer capitaine adjoint'}</button>
+    </div>` : ''}
     ${!isNew && !(S.team.captains || []).includes(U.mEdit) ? `<button class="btn danger" data-a="removeMember">Retirer de l’effectif</button>` : ''}
     </div>`;
   }
@@ -1894,7 +1908,7 @@ function vSquad() {
   </div>
   <div class="toprow small" style="padding:0 4px;font-weight:700"><span>Joueur <span id="sqCount" style="font-weight:600;color:var(--mut)"></span></span><span>Présences</span></div>
   <div class="list" id="sqList">${M.map(p => {
-    const x = St[p.k]; const inner = `<div class="av">${esc(initials(p.name))}</div><div class="grow"><span class="t14">${esc(p.name)}${p.k === me() ? ' (toi)' : ''}</span><span class="small">HCP ${esc(p.hcp || '—')}${(S.team.captains || []).includes(p.k) ? ' · capitaine' : ''}${S.team.members[p.k].demo ? ' · <b style="color:var(--or)">fictif</b>' : ''}${cap && phoneOf(p.k) ? ' · ' + esc(phoneOf(p.k)) : ''}${cap && guardOf(p.k).phone ? ' · parent ' + esc(guardOf(p.k).phone) : ''}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">${cap && accessState(p.k) && accessState(p.k) !== 'sent' ? `<span class="pill ${ACCESS_BADGE[accessState(p.k)][1]}" style="font-size:11px;padding:3px 8px">${ACCESS_BADGE[accessState(p.k)][0]}</span>` : ''}<span class="t14" style="font-size:13px">${x ? x.yes + ' / ' + x.conv : ''}</span></div>`;
+    const x = St[p.k]; const inner = `<div class="av">${esc(initials(p.name))}</div><div class="grow"><span class="t14">${esc(p.name)}${p.k === me() ? ' (toi)' : ''}</span><span class="small">HCP ${esc(p.hcp || '—')}${(S.team.captains || []).includes(p.k) ? ' · capitaine' : isDeputy(p.k) ? ' · adjoint' : ''}${S.team.members[p.k].demo ? ' · <b style="color:var(--or)">fictif</b>' : ''}${cap && phoneOf(p.k) ? ' · ' + esc(phoneOf(p.k)) : ''}${cap && guardOf(p.k).phone ? ' · parent ' + esc(guardOf(p.k).phone) : ''}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">${cap && accessState(p.k) && accessState(p.k) !== 'sent' ? `<span class="pill ${ACCESS_BADGE[accessState(p.k)][1]}" style="font-size:11px;padding:3px 8px">${ACCESS_BADGE[accessState(p.k)][0]}</span>` : ''}<span class="t14" style="font-size:13px">${x ? x.yes + ' / ' + x.conv : ''}</span></div>`;
     const nom = esc(sqFold(p.name));
     return cap ? `<button class="li" data-nom="${nom}" data-a="editMember" data-v="${esc(p.k)}">${inner}</button>` : `<div class="li" data-nom="${nom}">${inner}</div>`;
   }).join('') || '<div class="li small">Aucun joueur.</div>'}<div class="li small" id="sqVide" hidden>Aucun joueur à ce nom.</div></div>
@@ -2691,6 +2705,12 @@ const A = {
   flFour: i => { const ev = getEv(U.sel); const F = flOf(ev).map(x => Object.assign({}, x));
     const f = F[Number(i)]; if (!f) return; if (f.f) delete f.f; else f.f = 1;
     safe(() => updateDoc(evRef(ev.id), { flights: F, parties: flSync(ev, F) })); },
+  toggleDeputy: k => {
+    const d = deputies().slice(), i = d.indexOf(k);
+    if (i >= 0) d.splice(i, 1); else d.push(k);
+    safe(() => updateDoc(doc(db, 'teams', S.teamId), { deputies: d }),
+      i >= 0 ? nameOf(k) + ' n’est plus adjoint' : nameOf(k) + ' est capitaine adjoint');
+  },
   sqSort: v => { U.sqSort = v === 'hcp' ? 'hcp' : 'name'; render(); },
   flReplOpen: v => { U.flRepl = String(v); render(); },
   flReplCancel: () => { U.flRepl = null; render(); },
@@ -2858,7 +2878,10 @@ const A = {
   removeMember: () => {
     const k = U.mEdit; U.mEdit = null; render();
     safe(async () => {
-      await updateDoc(doc(db, 'teams', S.teamId), { ['members.' + k]: deleteField(), memberKeys: arrayRemove(k) });
+      /* Un adjoint retire de l'effectif ne doit pas garder ses pouvoirs. */
+      await updateDoc(doc(db, 'teams', S.teamId), Object.assign(
+        { ['members.' + k]: deleteField(), memberKeys: arrayRemove(k) },
+        isDeputy(k) ? { deputies: deputies().filter(x => x !== k) } : {}));
       // La fiche de contact est conservée (GSM + mot de passe) : si le joueur
       // revient, ses accès sont retrouvés sans repasser par Firebase.
       if (phoneOf(k) || pwdOf(k)) await setContact(k, { left: Date.now() });
