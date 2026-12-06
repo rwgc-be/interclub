@@ -172,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v10.5";   // a incrementer a chaque publication
+const VERSION = "v10.8";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -1026,7 +1026,7 @@ function pending() {
   const pool = (S.team && S.team.memberKeys) || [];
   const seen = new Set();
   return (S.events || []).filter(e => {
-    if (e.cancel || e.date < today) return false;
+    if (e.cancel || lastDay(e) < today) return false;
     const invited = e.free ? (e.invited || []) : pool;
     if (!invited.includes(mk)) return false;
     if ((e.r || {})[mk]) return false;          // deja repondu
@@ -1066,10 +1066,10 @@ function vAgenda() {
     return true;
   }).sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
   const past = [], fut = [];
-  const nPast = evs.filter(e => e.date < today).length;
+  const nPast = evs.filter(e => lastDay(e) < today).length;
   evs.forEach(e => {
-    if (e.date < today && !U.showPast) return;   // passe masque par defaut
-    const bucket = e.date < today ? past : fut;
+    if (lastDay(e) < today && !U.showPast) return;   // passe masque par defaut
+    const bucket = lastDay(e) < today ? past : fut;
     const d = dt(e.date), key = MOIS[d.getMonth()] + ' ' + d.getFullYear();
     let g = bucket[bucket.length - 1]; if (!g || g.month !== key) { g = { month: key, items: [] }; bucket.push(g); }
     g.items.push(e);
@@ -1190,13 +1190,13 @@ function shareText(ev, mode, note) {
   const n0 = String(note == null ? (U.shareNote || '') : note).trim();
   /* Message court : la reference de l'evenement, le mot, le lien. Rien d'autre. */
   if (mode === 'note') {
-    const ref = typeOf(ev.type).l + ' · ' + longDate(ev.date) + (ev.time ? ' · ' + timeText(ev) : '');
+    const ref = typeOf(ev.type).l + ' · ' + dateText(ev) + (ev.time ? ' · ' + timeText(ev) : '');
     return [ref, n0, '', location.origin + location.pathname].filter((x, i) => i !== 1 || x).join('\n');
   }
   const l = [shareHead(ev, mode)];
   const n = n0;
   if (n) l.push(n);
-  l.push(longDate(ev.date) + (ev.time ? ' · ' + timeText(ev) : '') + (ev.place ? ' · ' + ev.place : ''));
+  l.push(dateText(ev) + (ev.time ? ' · ' + timeText(ev) : '') + (ev.place ? ' · ' + ev.place : ''));
   if (ev.cancel) { if (ev.cancelMsg) l.push('Motif : ' + ev.cancelMsg); }
   else {
     if (!isTeamMatch(ev.type) && ev.holes) l.push(ev.holes + ' trous');
@@ -1235,7 +1235,7 @@ function guardianTargets(ev) {
 function openCalls() {
   const mk = me(), today = new Date().toISOString().slice(0, 10);
   return (S.events || [])
-    .filter(e => e.open && !e.cancel && !isFull(e) && e.date >= today && e.org !== mk
+    .filter(e => e.open && !e.cancel && !isFull(e) && lastDay(e) >= today && e.org !== mk
       && (e.invited || []).includes(mk) && !((e.r || {})[mk]))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -1292,6 +1292,13 @@ const capList = () => { const n = allCaps().filter(k => k !== me()).map(nameOf);
      4 joueurs, f = 1     -> 1 foursome        p0+p1 contre p2+p3
    Le capitaine reordonne les joueurs pour changer qui affronte qui. */
 const FL_GAP = 10;
+/* Un tournoi en poules s'etale sur des semaines : il porte une date de fin,
+   et c'est elle qui decide s'il appartient encore a l'avenir. Sans date, un
+   evenement serait range dans le passe et disparaitrait de l'agenda. */
+const lastDay = e => (e && (e.dend || e.date)) || '';
+const dateText = e => !e ? '' : e.dend && e.dend !== e.date
+  ? 'du ' + longDate(e.date) + ' au ' + longDate(e.dend)
+  : longDate(e.date);
 const flHas = t => t === 'matchplay' || t === 'redtide';
 /* Qui compose les departs : le capitaine, et sur un appel a tous celui qui a
    lance l'evenement — sinon personne ne les composerait jamais. */
@@ -1411,6 +1418,21 @@ function plTile(ev) {
     <span class="small" style="font-weight:700">${esc(sub)}</span>
     <span class="small">Cliquer pour voir les poules</span></button>`;
 }
+/* Les matchs d'un seul joueur dans sa poule, deplies sous son nom. */
+function plMatchList(ev, g, k, boss, mk) {
+  const ms = plMatches(g).filter(m => m.a[0] === k || m.b[0] === k);
+  if (!ms.length) return '<div class="li small">Aucun match dans cette poule.</div>';
+  return ms.map(m => {
+    const pi = flFind(ev, m), pt = pi >= 0 ? ev.parties[pi] : null;
+    const adv = m.a[0] === k ? m.b[0] : m.a[0];
+    const peut = boss || m.a.concat(m.b).includes(mk);
+    return `<div class="li" style="padding-left:28px;border-left:3px solid var(--ink)">
+      <div class="grow t14"><span class="small">contre</span> ${esc(nameOf(adv))}
+        ${pt && pt.outcome ? `<span class="small" style="font-weight:700">${esc(flOutText(pt))}</span>`
+          : '<span class="small">Résultat à saisir</span>'}</div>
+      ${peut && pi >= 0 ? `<button class="pill click" data-a="flScore" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`;
+  }).join('');
+}
 function vPools(ev) {
   const boss = flBoss(ev), mk = me(), G = plOf(ev);
   const pool = (ev.free ? (ev.invited || []) : (S.team.memberKeys || []))
@@ -1421,7 +1443,7 @@ function vPools(ev) {
   <div class="scroll" id="scroll" style="gap:14px">
   <div style="display:flex;flex-direction:column;gap:4px">
     <h2>Poules</h2>
-    <div class="sub" style="font-weight:500">${longDate(ev.date)}</div>
+    <div class="sub" style="font-weight:500">${dateText(ev)}</div>
     <div class="small">${pool.length} présent${pool.length > 1 ? 's' : ''} · ${placed.length} placé${placed.length > 1 ? 's' : ''} · ${libres.length} à placer</div>
   </div>`;
 
@@ -1434,18 +1456,20 @@ function vPools(ev) {
     html += `<div class="card"><div class="toprow"><div class="t14" style="font-weight:800">Poule ${esc(plName(i))}</div>
       <span class="small">${(g.p || []).length} joueurs · ${ms.length} matchs</span></div>
     <div class="toprow small" style="padding:0 4px;font-weight:700"><span>Classement</span><span>J · Pts · Up</span></div>
-    <div class="list">${R.map((r, pos) => `<div class="li"${pos < 2 ? ' style="background:var(--gl)"' : ''}>
+    <div class="list">${R.map((r, pos) => {
+      const ouvert = U.plSee === i + ':' + r.k;
+      /* Le classement seul : avec quatre poules de quatre, les vingt-quatre
+         matchs sur un meme ecran seraient illisibles. On touche un nom pour
+         n'avoir que les siens. */
+      /* Le vert dit « qualifie » et rien d'autre : un 4e ouvert en vert
+         laisserait croire qu'il passe. L'ouverture se marque au lisere. */
+      return `<button class="li click" data-a="plOpen" data-v="${i}:${esc(r.k)}" style="${pos < 2 ? 'background:var(--gl);' : ''}${ouvert ? 'border-left:3px solid var(--ink);' : ''}">
       <div class="av">${pos + 1}</div>
-      <div class="grow t14" style="font-weight:600">${esc(nameOf(r.k))}${r.k === mk ? ' (toi)' : ''}</div>
-      <span class="small" style="font-weight:700">${r.j} · ${plPts(r.pts)} · ${r.up > 0 ? '+' : ''}${r.up}</span></div>`).join('')}</div>
-    <div class="small">Les deux premiers iront au tableau principal, les autres à la consolante.</div>
-    <div class="list">${ms.map(m => {
-      const pi = flFind(ev, m), pt = pi >= 0 ? ev.parties[pi] : null;
-      const peut = boss || m.a.concat(m.b).includes(mk);
-      return `<div class="li"><div class="grow t14">${esc(nameOf(m.a[0]))} <span class="small">contre</span> ${esc(nameOf(m.b[0]))}
-        ${pt && pt.outcome ? `<span class="small" style="font-weight:700">${esc(flOutText(pt))}</span>` : ''}</div>
-        ${peut && pi >= 0 ? `<button class="pill click" data-a="flScore" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`;
+      <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(r.k))}${r.k === mk ? ' (toi)' : ''}</div>
+      <span class="small" style="font-weight:700">${r.j} · ${plPts(r.pts)} · ${r.up > 0 ? '+' : ''}${r.up}</span></button>`
+      + (ouvert ? plMatchList(ev, g, r.k, boss, mk) : '');
     }).join('')}</div>
+    <div class="small">Touche un nom pour voir ses matchs. Les deux premiers iront au tableau principal, les autres à la consolante.</div>
     ${boss ? `<button class="btn danger" data-a="plDel" data-v="${i}">Supprimer la poule ${esc(plName(i))}</button>` : ''}</div>`;
   });
 
@@ -1665,7 +1689,7 @@ function vDetail(ev) {
   <div style="display:flex;flex-direction:column;gap:8px">
     <span class="badge" style="background:${ev.cancel ? '#9AA3AE' : t.color};color:${ev.cancel ? '#fff' : ink(t.color)}">${ev.cancel ? 'Annulé · ' : ''}${esc(typeText(ev))}</span>
     <h2${ev.cancel ? ' class="strike"' : ''}>${ev.open && !ev.cancel ? CALLMK + ' ' : ''}${ev.imp && !ev.cancel ? STAR + ' ' : ''}${esc(ev.title)}</h2>
-    <div class="sub" style="font-weight:500">${longDate(ev.date)}${ev.time ? ' · ' + esc(timeText(ev)) : ''}</div>
+    <div class="sub" style="font-weight:500">${dateText(ev)}${ev.time ? ' · ' + esc(timeText(ev)) : ''}</div>
     ${ev.place ? `<div class="sub" style="font-weight:500">${esc(ev.place)}</div>` : ''}
     ${lockH(ev) && !ev.cancel ? `<div class="small" style="font-weight:600;color:${lockOn(ev) ? 'var(--or)' : 'inherit'}">${lockOn(ev)
       ? 'Désistements fermés depuis le ' + esc(lockWhen(ev))
@@ -1762,7 +1786,7 @@ function matchKeys(ev) {
 function vResults(ev) {
   const mk = me(), cap = capView(), isIC = isTeamMatch(ev.type);
   let html = `<div class="top"><div><button class="back" data-a="backDetail">${ICON.back}Événement</button></div>
-  <div style="display:flex;flex-direction:column;gap:4px"><h2>Résultats</h2><div class="t14">${esc(ev.title)}</div><div class="small">${esc(typeText(ev))} · ${longDate(ev.date)}</div></div></div>
+  <div style="display:flex;flex-direction:column;gap:4px"><h2>Résultats</h2><div class="t14">${esc(ev.title)}</div><div class="small">${esc(typeText(ev))} · ${dateText(ev)}</div></div></div>
   <div class="scroll" id="scroll" style="gap:14px">`;
   if (isMPt(efType(ev))) {
     const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []);
@@ -1794,7 +1818,8 @@ function vResults(ev) {
       <button class="btn left ${U.pOut === 'half' ? 'sel' : ''}" data-a="pOut" data-v="half">Partagé (all square)</button>
       <button class="btn left ${U.pOut === 'loss' ? 'sel' : ''}" data-a="pOut" data-v="loss">${esc(names(ep.b))} gagne</button>
       ${U.pOut !== 'half' ? `<label class="f">Écart<select class="in" data-f="pMargin">${M.map(m => `<option ${m === U.pMargin ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
-      <div class="flex"><button class="btn" data-a="cancelParty">Annuler</button><button class="btn primary" data-a="saveResult">Valider</button></div></div>`;
+      <div class="flex"><button class="btn" data-a="cancelParty">Annuler</button><button class="btn primary" data-a="saveResult">Valider</button></div>
+      ${ep.outcome ? `<button class="btn danger" data-a="clearResult">Effacer le résultat</button>` : ''}</div>`;
     }
     if (((cap && !ev.free) || (ev.open && ev.org === mk)) && !ep) {
       if (!U.addParty) html += `<button class="btn dashed" data-a="openAddParty">${isIC ? '+ Ajouter un départ' : '+ Ajouter une partie'}</button>`;
@@ -1912,7 +1937,8 @@ function vAdd() {
         others.filter(p => !pris.includes(p.k)).map(p => `<option value="${esc(p.k)}" ${p.k === g[i] ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
     }).join('')}</div>` : ''}
   <label class="f">${cap && !isIC ? 'Intitulé' : 'Intitulé (facultatif)'}<input class="in" data-f="f.title" value="${esc(f.title)}"></label>
-  <label class="f">Date<input class="in" type="date" data-f="f.date" value="${esc(f.date)}"></label>
+  <label class="f">${f.type === 'poules' ? 'Premier jour' : 'Date'}<input class="in" type="date" data-f="f.date" value="${esc(f.date)}"></label>
+  ${f.type === 'poules' ? `<label class="f">Dernier jour <span class="small" style="font-weight:500">(les matchs s’étalent sur la période)</span><input class="in" type="date" data-f="f.dend" value="${esc(f.dend || '')}" min="${esc(f.date || '')}"></label>` : ''}
   <div class="row2"><label class="f">${f.open ? 'Départ à partir de' : 'Heure' + (f.end ? ' de début' : '')}<input class="in" type="time" data-f="f.time" value="${esc(f.time)}"></label><label class="f">${f.open ? 'Jusqu’à (facultatif)' : 'Fin (facultatif)'}<input class="in" type="time" data-f="f.end" value="${esc(f.end)}"></label></div>
   ${f.open && f.time ? `<div class="small">Tu es disponible pour un départ ${f.end ? 'entre ' + esc(f.time) + ' et ' + esc(f.end) : 'à partir de ' + esc(f.time)}.</div>` : ''}
   ${f.open ? `<div class="small">Un départ, <b>4 joueurs</b> : toi + 3 autres. L’inscription se ferme une fois le départ complet. Un capitaine peut élargir la limite si besoin.</div>` : ''}
@@ -2528,7 +2554,7 @@ function fillForm(ev) {
 
 function resetForm() {
   U.dup = false; U.edit = null; U.editType = null;
-  U.f = { lock: 0, mode: 'stroke', max: '', slots: [], type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
+  U.f = { lock: 0, mode: 'stroke', max: '', slots: [], dend: '', type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
   U.fErr = '';
 }
 const A = {
@@ -2570,6 +2596,7 @@ const A = {
   editEvent: () => {
     const ev = S.events.find(e => e.id === U.sel); if (!ev) return;
     fillForm(ev); U.f.date = ev.date || '';
+    U.f.dend = ev.dend || '';
     U.edit = ev.id; U.editType = ev.type; U.dup = false; U.view = 'add'; U.fErr = ''; render();
   },
   dupEvent: () => {
@@ -2679,7 +2706,7 @@ const A = {
   tellCap: async () => {
     const ev = getEv(U.sel); if (!ev) return;
     const txt = [nameOf(me()) + ' — désistement',
-      typeOf(ev.type).l + ' · ' + longDate(ev.date) + (ev.time ? ' · ' + timeText(ev) : ''),
+      typeOf(ev.type).l + ' · ' + dateText(ev) + (ev.time ? ' · ' + timeText(ev) : ''),
       '', 'Je ne pourrai finalement pas être là. Désolé pour le dérangement.'].join('\n');
     try { if (navigator.share) { await navigator.share({ text: txt }); return; } }
     catch (e) { if (e && e.name === 'AbortError') return; }
@@ -2702,7 +2729,9 @@ const A = {
     if (!f.date) return err('La date est obligatoire.');
     if (f.end && !f.time) return err('Indique l’heure de début avant l’heure de fin.');
     if (f.end && f.time && f.end <= f.time) return err('L’heure de fin doit être après l’heure de début.');
+    if (f.type === 'poules' && f.dend && f.dend < f.date) return err('Le dernier jour doit suivre le premier.');
     const ev = { type: f.type, title: (f.title || '').trim(), date: f.date, time: f.time || '', place: (f.place || '').trim(), r: {}, createdBy: mk, createdAt: Date.now() };
+    if (f.type === 'poules' && f.dend) ev.dend = f.dend;
     if (f.end) ev.end = f.end;
     if (f.imp) ev.imp = true;
     if (f.notes) ev.notes = f.notes.trim();
@@ -2745,7 +2774,7 @@ const A = {
       // group, invited et sideA/sideB restent intacts.
       const id = U.edit;
       const up = { type: ev.type, title: ev.title, date: ev.date, time: ev.time, place: ev.place };
-      ['end', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock', 'mode'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
+      ['end', 'dend', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock', 'mode'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
       up.home = isTeamMatch(ev.type) ? ev.home : deleteField();
       U.edit = null; U.view = 'detail'; render();
       return safe(() => updateDoc(evRef(id), up), 'Événement modifié');
@@ -2770,6 +2799,15 @@ const A = {
   editParty: i => { const ev = getEv(U.sel); const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []); const p = P[Number(i)]; U.pEdit = Number(i); U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; U.addParty = false; render(); },
   pOut: v => { U.pOut = v; render(); },
   cancelParty: () => { U.pEdit = null; render(); },
+  /* Effacer rend la partie « a saisir » sans la supprimer : l'appariement
+     vient du depart ou de la poule et doit rester. */
+  clearResult: () => {
+    const ev = getEv(U.sel); const P = (ev.parties || []).map(x => ({ ...x }));
+    const q = P[U.pEdit]; if (!q) return;
+    delete q.outcome; delete q.margin;
+    U.pEdit = null; render();
+    safe(() => updateDoc(evRef(ev.id), { parties: P }), 'Résultat effacé');
+  },
   saveResult: () => {
     const ev = getEv(U.sel); const P = (ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : [])).map(x => ({ ...x }));
     P[U.pEdit] = { ...P[U.pEdit], outcome: U.pOut, margin: U.pOut === 'half' ? '' : U.pMargin };
@@ -2826,7 +2864,7 @@ const A = {
   },
   sqSort: v => { U.sqSort = v === 'hcp' ? 'hcp' : 'name'; render(); },
   openPools: () => {
-    U.view = 'pools'; U.plNew = []; U.plErr = ''; render();
+    U.view = 'pools'; U.plNew = []; U.plErr = ''; U.plSee = null; render();
     /* Les parties naissent des poules, comme pour les departs : sans ce
        rattrapage aucun bouton Saisir n'apparait. */
     const ev = getEv(U.sel);
@@ -2835,6 +2873,7 @@ const A = {
       if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
     }
   },
+  plOpen: v => { U.plSee = U.plSee === String(v) ? null : String(v); render(); },
   plPick: k => {
     const sel = (U.plNew || []).slice(), i = sel.indexOf(k);
     if (i >= 0) sel.splice(i, 1); else if (sel.length < 5) sel.push(k);
