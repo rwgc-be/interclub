@@ -172,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v11.0";   // a incrementer a chaque publication
+const VERSION = "v11.1";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -1542,7 +1542,8 @@ function vKo(ev) {
     if (gagnant) html += `<div class="small" style="font-weight:800;color:var(--g)">Vainqueur : ${esc(nameOf(gagnant))}</div>`;
     html += '</div>';
   });
-  if (boss) html += `<div class="card"><div class="small">Regénérer refait les deux tableaux depuis le classement des poules et efface les résultats déjà saisis dans les tableaux.</div>
+  if (boss) html += `<div class="card"><div class="t14" style="font-weight:800">Refaire les tableaux</div>
+    <div class="small">À utiliser si un résultat de poule a changé depuis la génération : les affiches sont recalculées sur le classement d’aujourd’hui. Une rencontre encore au programme garde son résultat ; celles qui disparaissent perdent le leur, ainsi que les permutations faites à la main.</div>
     <button class="btn" data-a="koGen">Regénérer depuis les poules</button>
     <button class="btn danger" data-a="koDel">Supprimer les tableaux</button></div>`;
   return html + '</div>';
