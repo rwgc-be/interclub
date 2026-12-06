@@ -172,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v10.4";   // a incrementer a chaque publication
+const VERSION = "v11.4";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -188,6 +188,7 @@ const TYPES = [
   { v: 'friendly', l: 'Match amical', color: '#2455A4' },
   { v: 'matchplay', l: 'Match play', color: '#F3A345' },
   { v: 'redtide', l: 'Marée rouge', color: '#D82B93' },
+  { v: 'poules', l: 'Tournoi en poules', color: '#0E7490' },
   { v: 'rwgc', l: 'Compétition RWGC', color: '#4338CA' },
   { v: 'lesson', l: 'Cours', color: '#56B870' },
   { v: 'training', l: 'Entraînement', color: '#166534' },
@@ -230,7 +231,7 @@ const FILTERS = [
   { k: 'all', l: 'Tous' }, { k: 'ic', l: 'Interclub' }, { k: 'friendly', l: 'Amicaux' }, { k: 'mp', l: 'Match play' }, { k: 'rwgc', l: 'RWGC' }, { k: 'cal', l: 'Sélection' }, { k: 'course', l: 'Parcours' },
   { k: 'training', l: 'Practice' }, { k: 'lesson', l: 'Cours' }, { k: 'social', l: 'Social' }
 ];
-const FMAP = { ic: ['interclub'], friendly: ['friendly'], mp: ['matchplay', 'redtide'], rwgc: ['rwgc'], cal: ['selection'], course: ['course18', 'course9'], training: ['training', 'skills'], lesson: ['lesson'], social: ['meal', 'party', 'meeting', 'trip'] };
+const FMAP = { ic: ['interclub'], friendly: ['friendly'], mp: ['matchplay', 'redtide', 'poules'], rwgc: ['rwgc'], cal: ['selection'], course: ['course18', 'course9'], training: ['training', 'skills'], lesson: ['lesson'], social: ['meal', 'party', 'meeting', 'trip'] };
 const M18 = ['1 up','2 up','2&1','3&1','3&2','4&2','4&3','5&3','5&4','6&4','6&5','7&5','7&6','8&6','8&7','9&7','9&8','10&8'];
 const M9 = ['1 up','2 up','2&1','3&1','3&2','4&2','4&3','5&3','5&4'];
 const ST = { yes: 'Présent', no: 'Absent', none: 'À répondre' };
@@ -256,9 +257,9 @@ const PWD_RE = /^(?=.*[A-Z])(?=.*[^A-Za-z0-9]).{8,}$/;
 const PWD_RULE = 'Au moins 8 caractères, dont 1 majuscule et 1 caractère spécial.';
 const K = email => String(email || '').trim().toLowerCase().replace(/\./g, ',');
 const typeOf = v => TYPES.find(t => t.v === v) || TYPES[1];
-const isGolf = t => ['matchplay', 'redtide', 'interclub', 'friendly', 'course18', 'course9'].includes(t);
+const isGolf = t => ['matchplay', 'redtide', 'poules', 'interclub', 'friendly', 'course18', 'course9'].includes(t);
 const isCourse = t => t === 'course18' || t === 'course9';
-const isMPt = t => t === 'matchplay' || t === 'redtide' || isTeamMatch(t);
+const isMPt = t => t === 'matchplay' || t === 'redtide' || t === 'poules' || isTeamMatch(t);
 /* Interclub et match amical partagent toute leur mecanique :
    adversaire, domicile/exterieur, parties et score d'equipe. */
 const isTeamMatch = t => t === 'interclub' || t === 'friendly';
@@ -762,6 +763,8 @@ function view() {
   else if (U.view === 'detail' && getEv(U.sel)) body = vDetail(getEv(U.sel));
   else if (U.view === 'results' && getEv(U.sel)) body = vResults(getEv(U.sel));
   else if (U.view === 'flights' && getEv(U.sel)) body = vFlights(getEv(U.sel));
+  else if (U.view === 'pools' && getEv(U.sel)) body = vPools(getEv(U.sel));
+  else if (U.view === 'ko' && getEv(U.sel)) body = vKo(getEv(U.sel));
   else if (U.view === 'add') body = vAdd();
   else if (U.view === 'player' && U.selPlayer) body = vFiche(U.selPlayer, true);
   else if (U.view === 'matches' && U.selPlayer) body = vMatches(U.selPlayer);
@@ -1024,7 +1027,7 @@ function pending() {
   const pool = (S.team && S.team.memberKeys) || [];
   const seen = new Set();
   return (S.events || []).filter(e => {
-    if (e.cancel || e.date < today) return false;
+    if (e.cancel || lastDay(e) < today) return false;
     const invited = e.free ? (e.invited || []) : pool;
     if (!invited.includes(mk)) return false;
     if ((e.r || {})[mk]) return false;          // deja repondu
@@ -1064,10 +1067,10 @@ function vAgenda() {
     return true;
   }).sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
   const past = [], fut = [];
-  const nPast = evs.filter(e => e.date < today).length;
+  const nPast = evs.filter(e => lastDay(e) < today).length;
   evs.forEach(e => {
-    if (e.date < today && !U.showPast) return;   // passe masque par defaut
-    const bucket = e.date < today ? past : fut;
+    if (lastDay(e) < today && !U.showPast) return;   // passe masque par defaut
+    const bucket = lastDay(e) < today ? past : fut;
     const d = dt(e.date), key = MOIS[d.getMonth()] + ' ' + d.getFullYear();
     let g = bucket[bucket.length - 1]; if (!g || g.month !== key) { g = { month: key, items: [] }; bucket.push(g); }
     g.items.push(e);
@@ -1188,13 +1191,13 @@ function shareText(ev, mode, note) {
   const n0 = String(note == null ? (U.shareNote || '') : note).trim();
   /* Message court : la reference de l'evenement, le mot, le lien. Rien d'autre. */
   if (mode === 'note') {
-    const ref = typeOf(ev.type).l + ' · ' + longDate(ev.date) + (ev.time ? ' · ' + timeText(ev) : '');
+    const ref = typeOf(ev.type).l + ' · ' + dateText(ev) + (ev.time ? ' · ' + timeText(ev) : '');
     return [ref, n0, '', location.origin + location.pathname].filter((x, i) => i !== 1 || x).join('\n');
   }
   const l = [shareHead(ev, mode)];
   const n = n0;
   if (n) l.push(n);
-  l.push(longDate(ev.date) + (ev.time ? ' · ' + timeText(ev) : '') + (ev.place ? ' · ' + ev.place : ''));
+  l.push(dateText(ev) + (ev.time ? ' · ' + timeText(ev) : '') + (ev.place ? ' · ' + ev.place : ''));
   if (ev.cancel) { if (ev.cancelMsg) l.push('Motif : ' + ev.cancelMsg); }
   else {
     if (!isTeamMatch(ev.type) && ev.holes) l.push(ev.holes + ' trous');
@@ -1233,7 +1236,7 @@ function guardianTargets(ev) {
 function openCalls() {
   const mk = me(), today = new Date().toISOString().slice(0, 10);
   return (S.events || [])
-    .filter(e => e.open && !e.cancel && !isFull(e) && e.date >= today && e.org !== mk
+    .filter(e => e.open && !e.cancel && !isFull(e) && lastDay(e) >= today && e.org !== mk
       && (e.invited || []).includes(mk) && !((e.r || {})[mk]))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -1290,6 +1293,18 @@ const capList = () => { const n = allCaps().filter(k => k !== me()).map(nameOf);
      4 joueurs, f = 1     -> 1 foursome        p0+p1 contre p2+p3
    Le capitaine reordonne les joueurs pour changer qui affronte qui. */
 const FL_GAP = 10;
+/* Un tournoi en poules s'etale sur des semaines : il porte une date de fin,
+   et c'est elle qui decide s'il appartient encore a l'avenir. Sans date, un
+   evenement serait range dans le passe et disparaitrait de l'agenda. */
+const lastDay = e => (e && (e.dend || e.date)) || '';
+/* Des que les poules existent, le terrain est fige : un inscrit de la derniere
+   heure n'y aurait pas sa place. Les inscriptions se ferment donc d'elles-memes,
+   sans que le capitaine ait a y penser. */
+const plShut = ev => !!ev && plHas(efType(ev)) && plOf(ev).length > 0;
+const isClosed = ev => !!(ev && ev.closed) || plShut(ev);
+const dateText = e => !e ? '' : e.dend && e.dend !== e.date
+  ? 'du ' + longDate(e.date) + ' au ' + longDate(e.dend)
+  : longDate(e.date);
 const flHas = t => t === 'matchplay' || t === 'redtide';
 /* Qui compose les departs : le capitaine, et sur un appel a tous celui qui a
    lance l'evenement — sinon personne ne les composerait jamais. */
@@ -1320,27 +1335,39 @@ function flFind(ev, m) {
   for (let i = 0; i < P.length; i++) if (sameSide(P[i].a, m.b) && sameSide(P[i].b, m.a)) return i;
   return -1;
 }
-function flSync(ev, flights) {
+/* Noyau commun aux departs et aux poules : on regenere les parties depuis une
+   liste d'appariements en conservant les resultats deja saisis, et on retire
+   celles, marquees du meme signe, qui ne correspondent plus a rien. */
+function syncParties(ev, pairs, mark) {
   const old = (ev.parties || []).slice(), taken = [], out = [];
+  (pairs || []).forEach(m => {
+    let p = null;
+    for (let i = 0; i < old.length && !p; i++) {
+      if (taken.includes(i)) continue;
+      const o = old[i];
+      /* Une partie ne se reconnait pas au seul couple de joueurs : deux
+         joueurs peuvent se rencontrer en poule puis en tableau, et ce sont
+         deux matchs. On ne reprend que les siennes, ou celles qui
+         n'appartiennent a personne — une partie composee a la main. */
+      if ((o.fl || o.pl || o.ko) && !o[mark]) continue;
+      const same = sameSide(o.a, m.a) && sameSide(o.b, m.b), flip = sameSide(o.a, m.b) && sameSide(o.b, m.a);
+      if (!same && !flip) continue;
+      taken.push(i); p = { a: m.a.slice(), b: m.b.slice(), four: !!m.four }; p[mark] = 1;
+      if (o.outcome) { p.outcome = flip ? invOut(o.outcome) : o.outcome; p.margin = o.margin || ''; }
+    }
+    if (!p) { p = { a: m.a.slice(), b: m.b.slice(), four: !!m.four }; p[mark] = 1; }
+    out.push(p);
+  });
+  old.forEach((o, i) => { if (!taken.includes(i) && !o[mark]) out.push(o); });
+  return out;
+}
+function flSync(ev, flights) {
+  const pairs = [];
   (flights || []).forEach(f => {
     const four = ((f.p || []).length === 4 && !!f.f);
-    flMatches(f).forEach(m => {
-      let p = null;
-      for (let i = 0; i < old.length && !p; i++) {
-        if (taken.includes(i)) continue;
-        const o = old[i], same = sameSide(o.a, m.a) && sameSide(o.b, m.b), flip = sameSide(o.a, m.b) && sameSide(o.b, m.a);
-        if (!same && !flip) continue;
-        taken.push(i); p = { a: m.a.slice(), b: m.b.slice(), four, fl: 1 };
-        if (o.outcome) { p.outcome = flip ? invOut(o.outcome) : o.outcome; p.margin = o.margin || ''; }
-      }
-      out.push(p || { a: m.a.slice(), b: m.b.slice(), four, fl: 1 });
-    });
+    flMatches(f).forEach(m => pairs.push({ a: m.a, b: m.b, four }));
   });
-  /* Une partie issue d'un depart (fl) qui ne correspond plus a aucun match est
-     un appariement perime : on la retire, sinon elle compterait en double dans
-     les statistiques. Les parties composees a la main sont conservees. */
-  old.forEach((o, i) => { if (!taken.includes(i) && !o.fl) out.push(o); });
-  return out;
+  return syncParties(ev, pairs, 'fl');
 }
 const flSame = (A, B) => A.length === B.length && A.every((p, i) =>
   sameSide(p.a, B[i].a) && sameSide(p.b, B[i].b) && !!p.four === !!B[i].four);
@@ -1353,6 +1380,293 @@ const flFormat = f => { const n = ((f && f.p) || []).length;
 function flRetime(ev, list) {
   const base = hmToMin(ev.time), g = flGap(ev);
   return list.map((f, i) => Object.assign({}, f, { t: base === null ? (f.t || '') : minToHm(base + i * g) }));
+}
+/* ---------- poules ---------- */
+const plHas = t => t === 'poules';
+const plOf = ev => Array.isArray(ev.pools) ? ev.pools : [];
+const PL_NAMES = 'ABCDEFGH';
+const plName = i => PL_NAMES[i] || String(i + 1);
+/* Dans une poule, tout le monde rencontre tout le monde. */
+function plMatches(g) {
+  const p = (g && g.p) || [], out = [];
+  for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) out.push({ a: [p[i]], b: [p[j]] });
+  return out;
+}
+function plSync(ev, pools) {
+  const pairs = [];
+  (pools || []).forEach(g => plMatches(g).forEach(m => pairs.push({ a: m.a, b: m.b, four: false })));
+  return syncParties(ev, pairs, 'pl');
+}
+const plPlaced = ev => plOf(ev).reduce((a, g) => a.concat(g.p || []), []);
+const plMine = ev => plOf(ev).findIndex(g => (g.p || []).includes(me()));
+/* « 3&2 » vaut 3 up, « 1 up » vaut 1. */
+const upOf = m => { const n = parseInt(String(m || ''), 10); return isNaN(n) ? 0 : n; };
+/* Classement d'une poule : les points d'abord, puis le cumul des up gagnes
+   moins les up concedes, comme demande par le capitaine. */
+function plRank(ev, g) {
+  const row = {}, order = (g && g.p) || [];
+  order.forEach(k => row[k] = { k, pts: 0, up: 0, j: 0 });
+  (ev.parties || []).forEach(p => {
+    if (!p.pl || !p.outcome) return;
+    const A = (p.a || [])[0], B = (p.b || [])[0];
+    if (!row[A] || !row[B]) return;
+    row[A].j++; row[B].j++;
+    const u = upOf(p.margin);
+    if (p.outcome === 'win') { row[A].pts += 1; row[A].up += u; row[B].up -= u; }
+    else if (p.outcome === 'loss') { row[B].pts += 1; row[B].up += u; row[A].up -= u; }
+    else { row[A].pts += 0.5; row[B].pts += 0.5; }
+  });
+  return order.map(k => row[k]).sort((x, y) => y.pts - x.pts || y.up - x.up
+    || nameOf(x.k).localeCompare(nameOf(y.k), 'fr'));
+}
+const plPts = n => (Math.round(n * 2) / 2).toString().replace('.5', '½').replace(/^0½$/, '½');
+function plTile(ev) {
+  const G = plOf(ev), mine = plMine(ev);
+  const sub = !G.length ? (flBoss(ev) ? 'À composer' : 'Pas encore formées')
+    : mine >= 0 ? 'Ta poule · ' + plName(mine)
+    : G.length + ' poule' + (G.length > 1 ? 's' : '');
+  return `<button class="ev" data-a="openPools" style="padding:12px 14px;border-radius:18px;border:2px solid var(--g);flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;text-align:left">
+    <span class="t14" style="font-weight:800;line-height:1.25">Poules, classements et matchs</span>
+    <span class="small" style="font-weight:700">${esc(sub)}</span>
+    <span class="small">Cliquer pour voir les poules</span></button>`;
+}
+/* Un resultat de tableau ouvre le tour suivant : ses rencontres doivent
+   naitre tout de suite, sinon il faudrait quitter l'ecran et y revenir pour
+   pouvoir saisir la finale. */
+function koAfter(ev, P) {
+  if (!koOf(ev, 'main').length && !koOf(ev, 'cons').length) return P;
+  return koSync(Object.assign({}, ev, { parties: P }));
+}
+/* Le panneau de saisie, affiche la ou se trouve le match : sous la ligne
+   dans une poule ou un tableau, au bas de l'ecran Resultats. */
+function scoreBox(ev, ep) {
+  const M = (ev.holes || 18) === 9 ? M9 : M18;
+  return `<div class="panel"><div class="t14" style="font-weight:800">Qui gagne ?</div>
+    <button class="btn left ${U.pOut === 'win' ? 'sel' : ''}" data-a="pOut" data-v="win">${esc(names(ep.a))} gagne</button>
+    <button class="btn left ${U.pOut === 'half' ? 'sel' : ''}" data-a="pOut" data-v="half">Partagé (all square)</button>
+    <button class="btn left ${U.pOut === 'loss' ? 'sel' : ''}" data-a="pOut" data-v="loss">${esc(names(ep.b))} gagne</button>
+    ${U.pOut !== 'half' ? `<label class="f">Écart<select class="in" data-f="pMargin">${M.map(m => `<option ${m === U.pMargin ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
+    <div class="flex"><button class="btn" data-a="cancelParty">Annuler</button><button class="btn primary" data-a="saveResult">Valider</button></div>
+    ${ep.outcome ? `<button class="btn danger" data-a="clearResult">Effacer le résultat</button>` : ''}</div>`;
+}
+/* ---------- tableaux finaux ---------- */
+const koOf = (ev, side) => (((ev && ev.ko) || {})[side]) || [];
+const KO_SIDES = [['main', 'Tableau principal'], ['cons', 'Consolante']];
+/* Un tableau ne garde que son premier tour. Les suivants se deduisent des
+   vainqueurs : rien a resynchroniser a la main, et aucun risque qu'un tour
+   affiche un joueur que le tour precedent a elimine. */
+/* bye : vrai au premier tour seulement. Ailleurs, une place vide veut dire
+   « le tour precedent n'est pas joue », surement pas « l'autre est exempt » —
+   sans quoi la finale se donnerait un vainqueur des la premiere demie. */
+function koWinner(ev, t, bye) {
+  if (!t) return null;
+  if (t.a && !t.b) return bye ? t.a : null;
+  if (!t.a || !t.b) return null;
+  const pi = flFind(ev, { a: [t.a], b: [t.b] });
+  const q = pi >= 0 ? ev.parties[pi] : null;
+  if (!q || !q.outcome || q.outcome === 'half') return null;
+  const gagne = q.outcome === 'win' ? q.a[0] : q.b[0];
+  return gagne;
+}
+function koRounds(ev, side) {
+  const first = koOf(ev, side).map(t => ({ a: t.a || null, b: t.b || null }));
+  if (!first.length) return [];
+  const rounds = [first];
+  let cur = first, ri = 0;
+  while (cur.length > 1) {
+    const next = [];
+    for (let i = 0; i < cur.length; i += 2) next.push({ a: koWinner(ev, cur[i], ri === 0), b: koWinner(ev, cur[i + 1], ri === 0) });
+    rounds.push(next); cur = next; ri++;
+  }
+  return rounds;
+}
+const KO_TOURS = { 1: 'Finale', 2: 'Demi-finales', 4: 'Quarts de finale', 8: 'Huitièmes de finale' };
+const koTour = n => KO_TOURS[n] || (n * 2) + 'es de finale';
+/* Toutes les rencontres connues des deux tableaux, pour en faire des parties. */
+function koSync(ev) {
+  const pairs = [];
+  KO_SIDES.forEach(([side]) => koRounds(ev, side).forEach(r => r.forEach(t => {
+    if (t.a && t.b) pairs.push({ a: [t.a], b: [t.b], four: false });
+  })));
+  return syncParties(ev, pairs, 'ko');
+}
+/* Placement dans un tableau. On classe d'abord les joueurs au merite : tous
+   les premiers de poule entre eux, puis tous les deuxiemes, et ainsi de
+   suite ; a chaque rang, les points puis les up departagent. On apparie
+   ensuite le mieux classe au moins bien classe, et les places vides tombent
+   donc sur les meilleurs, qui sont exempts. Huit qualifies font des quarts,
+   douze ou seize des huitiemes. */
+function koOrder(lignes) {
+  const out = [];
+  for (let pos = 0; ; pos++) {
+    const rang = lignes.map(r => r[pos]).filter(Boolean);
+    if (!rang.length) break;
+    rang.sort((x, y) => y.pts - x.pts || y.up - x.up || nameOf(x.k).localeCompare(nameOf(y.k), 'fr'));
+    rang.forEach(x => out.push(x.k));
+  }
+  return out;
+}
+function koDraw(noms) {
+  if (!noms.length) return [];
+  let t = 2; while (t < noms.length) t *= 2;
+  const L = noms.slice(); while (L.length < t) L.push(null);
+  const out = [];
+  for (let i = 0; i < t / 2; i++) out.push({ a: L[i] || null, b: L[t - 1 - i] || null });
+  return out;
+}
+function koSeed(ev) {
+  const R = plOf(ev).map(g => plRank(ev, g));
+  return {
+    main: koDraw(koOrder(R.map(r => r.slice(0, 2)))),
+    cons: koDraw(koOrder(R.map(r => r.slice(2))))
+  };
+}
+function koTie(ev, t, boss, mk, side, ri, ti) {
+  const nom = k => k ? esc(nameOf(k)) : '<span class="small">à désigner</span>';
+  if (t.a && !t.b) return `<div class="li"><div class="grow t14">${nom(t.a)} <span class="small">${ri === 0 ? 'exempt' : 'attend son adversaire'}</span></div></div>`;
+  if (!t.a || !t.b) return `<div class="li"><div class="grow t14 small">${t.a ? nom(t.a) + ' attend son adversaire' : 'En attente du tour précédent'}</div></div>`;
+  const pi = flFind(ev, { a: [t.a], b: [t.b] }), q = pi >= 0 ? ev.parties[pi] : null;
+  const peut = boss || t.a === mk || t.b === mk;
+  const modif = boss && ri === 0;
+  return `<div class="li"><div class="grow t14">${nom(t.a)} <span class="small">contre</span> ${nom(t.b)}
+    <span class="small"${q && q.outcome === 'half' ? ' style="color:var(--or);font-weight:700"' : ''}>${q && q.outcome === 'half' ? 'Partagé — à départager pour la suite' : esc(flOutText(q))}</span></div>
+    ${modif ? `<button class="pill click" data-a="koSwap" data-v="${side}:${ti}:a" aria-label="Changer le premier joueur">⇄</button>` : ''}
+    ${peut && pi >= 0 ? `<button class="pill click" data-a="scoreHere" data-v="${pi}" style="margin-left:4px">${q && q.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`
+    + (peut && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : '');
+}
+/* Choisir le remplacant d'une place du premier tour : tout joueur du meme
+   tableau, les deux echangent. */
+function koSwapBox(ev, side, ti, slot) {
+  const T = koOf(ev, side), cur = (T[ti] || {})[slot] || null;
+  const tous = [];
+  T.forEach((t, i) => ['a', 'b'].forEach(sl => { if (t[sl] && !(i === ti && sl === slot)) tous.push(t[sl]); }));
+  if (!tous.length) return '<div class="li small">Personne avec qui échanger.</div>';
+  return `<div class="panel" style="gap:8px"><div class="t14" style="font-weight:800">Remplacer ${esc(cur ? nameOf(cur) : 'cette place')}</div>
+  <div class="small">Les deux joueurs échangent leur place dans le tableau.</div>
+  <div class="list">${tous.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'fr')).map(k =>
+    `<button class="li click" data-a="koPick" data-v="${esc(k)}"><div class="av">${esc(initials(nameOf(k)))}</div>
+     <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(k))}</div></button>`).join('')}</div>
+  <button class="btn" data-a="koCancel">Annuler</button></div>`;
+}
+function vKo(ev) {
+  const boss = flBoss(ev), mk = me();
+  let html = `<div class="top"><div><button class="back" data-a="openPools">${ICON.back}Poules</button></div></div>
+  <div class="scroll" id="scroll" style="gap:14px">
+  <div style="display:flex;flex-direction:column;gap:4px"><h2>Tableaux finaux</h2>
+    <div class="sub" style="font-weight:500">${esc(ev.title)}</div></div>`;
+  KO_SIDES.forEach(([side, titre]) => {
+    const rounds = koRounds(ev, side);
+    if (!rounds.length) return;
+    /* Un seul tableau ouvert a la fois : les deux a l'ecran, c'est deux fois
+       trop de lignes pour trouver le match qu'on cherche. */
+    const ouvert = U.koSee === side;
+    const reste = rounds.reduce((a, r) => a + r.filter(t => {
+      if (!t.a || !t.b) return false;
+      const i = flFind(ev, { a: [t.a], b: [t.b] });
+      return i >= 0 && !ev.parties[i].outcome; }).length, 0);
+    html += `<div class="card"><button class="toprow click" data-a="koSee" data-v="${side}" style="background:none;border:0;padding:0;width:100%;text-align:left">
+      <div class="t14" style="font-weight:800">${titre}</div>
+      <span class="small">${reste ? reste + ' match' + (reste > 1 ? 's' : '') + ' à saisir' : 'complet'} · ${ouvert ? 'masquer' : 'afficher'}</span></button>`;
+    if (!ouvert) { html += '</div>'; return; }
+    rounds.forEach((r, ri) => {
+      html += `<div class="toprow small" style="padding:0 4px;font-weight:700"><span>${esc(koTour(r.length))}</span></div>
+      <div class="list">${r.map((t, ti) => koTie(ev, t, boss, mk, side, ri, ti)
+        + (boss && ri === 0 && U.koSwap === side + ':' + ti + ':a' ? koSwapBox(ev, side, ti, 'a') : '')
+        + (boss && ri === 0 && U.koSwap === side + ':' + ti + ':b' ? koSwapBox(ev, side, ti, 'b') : '')).join('')}</div>`;
+    });
+    const fin = rounds[rounds.length - 1][0], gagnant = koWinner(ev, fin, rounds.length === 1);
+    if (gagnant) html += `<div class="small" style="font-weight:800;color:var(--g)">Vainqueur : ${esc(nameOf(gagnant))}</div>`;
+    html += '</div>';
+  });
+  if (boss) html += `<div class="card"><div class="t14" style="font-weight:800">Refaire les tableaux</div>
+    <div class="small">À utiliser si un résultat de poule a changé depuis la génération : les affiches sont recalculées sur le classement d’aujourd’hui. Une rencontre encore au programme garde son résultat ; celles qui disparaissent perdent le leur, ainsi que les permutations faites à la main.</div>
+    <button class="btn" data-a="koGen">Regénérer depuis les poules</button>
+    <button class="btn danger" data-a="koDel">Supprimer les tableaux</button></div>`;
+  return html + '</div>';
+}
+/* Les matchs d'un seul joueur dans sa poule, deplies sous son nom. */
+function plMatchList(ev, g, k, boss, mk) {
+  const ms = plMatches(g).filter(m => m.a[0] === k || m.b[0] === k);
+  if (!ms.length) return '<div class="li small">Aucun match dans cette poule.</div>';
+  return ms.map(m => {
+    const pi = flFind(ev, m), pt = pi >= 0 ? ev.parties[pi] : null;
+    const adv = m.a[0] === k ? m.b[0] : m.a[0];
+    const peut = boss || m.a.concat(m.b).includes(mk);
+    return `<div class="li" style="padding-left:28px;border-left:3px solid var(--ink)">
+      <div class="grow t14"><span class="small">contre</span> ${esc(nameOf(adv))}
+        ${pt && pt.outcome ? `<span class="small" style="font-weight:700">${esc(flOutText(pt))}</span>`
+          : '<span class="small">Résultat à saisir</span>'}</div>
+      ${peut && pi >= 0 ? `<button class="pill click" data-a="scoreHere" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`
+      + (peut && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : '');
+  }).join('');
+}
+function vPools(ev) {
+  const boss = flBoss(ev), mk = me(), G = plOf(ev);
+  const pool = (ev.free ? (ev.invited || []) : (S.team.memberKeys || []))
+    .filter(k => (ev.r || {})[k] === 'yes');
+  const placed = plPlaced(ev), libres = pool.filter(k => !placed.includes(k));
+  const sel = U.plNew || [];
+  let html = `<div class="top"><div><button class="back" data-a="backDetail">${ICON.back}${esc(ev.title)}</button></div></div>
+  <div class="scroll" id="scroll" style="gap:14px">
+  <div style="display:flex;flex-direction:column;gap:4px">
+    <h2>Poules</h2>
+    <div class="sub" style="font-weight:500">${dateText(ev)}</div>
+    <div class="small">${pool.length} présent${pool.length > 1 ? 's' : ''} · ${placed.length} placé${placed.length > 1 ? 's' : ''} · ${libres.length} à placer</div>
+  </div>`;
+
+  if (!G.length) html += `<div class="card small">${boss
+    ? 'Aucune poule pour l’instant. Compose-les ci-dessous : 3 à 5 joueurs par poule, chacun rencontre tous les autres.'
+    : 'Les poules ne sont pas encore formées. Ton capitaine les publiera ici.'}</div>`;
+
+  G.forEach((g, i) => {
+    const R = plRank(ev, g), ms = plMatches(g);
+    html += `<div class="card"><div class="toprow"><div class="t14" style="font-weight:800">Poule ${esc(plName(i))}</div>
+      <span class="small">${(g.p || []).length} joueurs · ${ms.length} matchs</span></div>
+    <div class="toprow small" style="padding:0 4px;font-weight:700"><span>Classement</span><span>J · Pts · Up</span></div>
+    <div class="list">${R.map((r, pos) => {
+      const ouvert = U.plSee === i + ':' + r.k;
+      /* Le classement seul : avec quatre poules de quatre, les vingt-quatre
+         matchs sur un meme ecran seraient illisibles. On touche un nom pour
+         n'avoir que les siens. */
+      /* Le vert dit « qualifie » et rien d'autre : un 4e ouvert en vert
+         laisserait croire qu'il passe. L'ouverture se marque au lisere. */
+      return `<button class="li click" data-a="plOpen" data-v="${i}:${esc(r.k)}" style="${pos < 2 ? 'background:var(--gl);' : ''}${ouvert ? 'border-left:3px solid var(--ink);' : ''}">
+      <div class="av">${pos + 1}</div>
+      <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(r.k))}${r.k === mk ? ' (toi)' : ''}</div>
+      <span class="small" style="font-weight:700">${r.j} · ${plPts(r.pts)} · ${r.up > 0 ? '+' : ''}${r.up}</span></button>`
+      + (ouvert ? plMatchList(ev, g, r.k, boss, mk) : '');
+    }).join('')}</div>
+    <div class="small">Touche un nom pour voir ses matchs. Les deux premiers iront au tableau principal, les autres à la consolante.</div>
+    ${boss ? `<button class="btn danger" data-a="plDel" data-v="${i}">Supprimer la poule ${esc(plName(i))}</button>` : ''}</div>`;
+  });
+
+  if (G.length) {
+    const prets = koOf(ev, 'main').length || koOf(ev, 'cons').length;
+    const reste = G.reduce((a, g) => a + plMatches(g).filter(m => {
+      const pi = flFind(ev, m); return !(pi >= 0 && ev.parties[pi].outcome); }).length, 0);
+    html += `<div class="card"><div class="t14" style="font-weight:800">Tableaux finaux</div>
+    ${prets ? '<div class="small">Les deux tableaux sont lancés.</div>'
+      : `<div class="small">${reste ? reste + ' match' + (reste > 1 ? 's' : '') + ' de poule sans résultat. Tu peux générer quand même, mais le classement bougera encore.' : 'Tous les résultats de poule sont saisis.'}</div>`}
+    ${prets ? `<button class="btn primary" data-a="openKo">Voir les tableaux</button>`
+      : boss ? `<button class="btn primary" data-a="koGen">Générer les tableaux</button>`
+      : '<div class="small">Ton capitaine les lancera ici.</div>'}</div>`;
+  }
+  if (boss) {
+    html += `<div class="card"><div class="t14" style="font-weight:800">Ajouter une poule</div>
+    <div class="small">Touche de 3 à 5 joueurs. Chacun rencontrera tous les autres de sa poule.</div>
+    <div class="list">${libres.length ? libres.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'fr')).map(k => {
+      const n = sel.indexOf(k);
+      return `<button class="li click" data-a="plPick" data-v="${esc(k)}"${n >= 0 ? ' style="background:var(--gl)"' : ''}>
+        <div class="av">${esc(initials(nameOf(k)))}</div>
+        <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(k))}</div>
+        <span class="pill${n >= 0 ? ' yes' : ''}">${n >= 0 ? n + 1 : '+'}</span></button>`;
+    }).join('') : '<div class="li small">Tous les présents sont placés.</div>'}</div>
+    ${sel.length ? `<div class="small">${sel.length} sélectionné${sel.length > 1 ? 's' : ''} · ${sel.length * (sel.length - 1) / 2} match${sel.length > 2 ? 's' : ''}</div>` : ''}
+    ${U.plErr ? `<div class="err">${esc(U.plErr)}</div>` : ''}
+    <div class="flex"><button class="btn" data-a="plClear">Vider</button>
+      <button class="btn primary" data-a="plSave">Créer la poule</button></div></div>`;
+  }
+  return html + '</div>';
 }
 function flTile(ev) {
   const F = flOf(ev), mine = flMine(ev);
@@ -1420,7 +1734,8 @@ function vFlights(ev) {
       return `<div style="display:flex;flex-direction:column;gap:4px">
         <div class="t14" style="font-weight:600">${esc(flVs(m))}</div>
         <div class="toprow" style="flex-wrap:wrap;gap:6px"><span class="pill ${cls}" style="max-width:100%">${esc(flOutText(pt))}</span>
-        ${canRes && pi >= 0 ? `<button class="edit" style="margin-left:auto" data-a="flScore" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div></div>`;
+        ${canRes && pi >= 0 ? `<button class="edit" style="margin-left:auto" data-a="scoreHere" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>
+        ${canRes && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : ''}</div>`;
     }).join('')}</div>`
       : '<div class="small" style="color:var(--red)">Il faut 2, 3 ou 4 joueurs.</div>'}
     ${cap ? `<div class="flex">${(f.p || []).length === 4 ? `<button class="btn" data-a="flFour" data-v="${i}">${f.f ? 'Passer en 2 simples' : 'Passer en foursome'}</button>` : ''}
@@ -1475,14 +1790,14 @@ function vParticipation(ev, my) {
   else yesBtn = `<button class="btn" data-a="setMine" data-v="yes">Présent</button>`;
   /* Inscriptions fermees par le capitaine : on ne s'ajoute plus. Celui qui
      est deja inscrit garde son bouton, il n'a rien a faire. */
-  const shut = !capView() && ev.closed && my !== 'yes';
+  const shut = !capView() && isClosed(ev) && my !== 'yes';
   if (shut) {
-    info += `<div class="small"><b>Inscriptions fermées.</b> ${capList() ? 'Préviens ' + esc(capList()) : 'Préviens ton capitaine'} si tu veux encore en être. Tu peux toujours te déclarer absent.</div>`;
+    info += `<div class="small"><b>Inscriptions fermées.</b> ${plShut(ev) && !ev.closed ? 'Les poules sont composées. ' : ''}${capList() ? 'Préviens ' + esc(capList()) : 'Préviens ton capitaine'} si tu veux encore en être. Tu peux toujours te déclarer absent.</div>`;
     /* Volontairement cliquable, et non desactive : un bouton desactive
        avale le clic sans rien dire. Ici le clic declenche le message. */
     yesBtn = `<button class="btn" style="opacity:.5" data-a="setMine" data-v="yes">Présent</button>`;
-  } else if (capView() && ev.closed) {
-    info += `<div class="small"><b>Inscriptions fermées.</b> Les joueurs ne peuvent plus s’ajouter ; toi, si.</div>`;
+  } else if (capView() && isClosed(ev)) {
+    info += `<div class="small"><b>Inscriptions fermées.</b> ${plShut(ev) && !ev.closed ? 'Les poules sont composées, les joueurs ne peuvent plus s’ajouter' : 'Les joueurs ne peuvent plus s’ajouter'} ; toi, si.</div>`;
   }
   const left = ev.max ? ev.max - yesCount(ev) : null;
   /* Desistement verrouille : le bouton Absent est neutralise et remplace par
@@ -1501,9 +1816,10 @@ function vParticipation(ev, my) {
     : `<button class="btn ${my === 'no' ? 'selno' : ''}" data-a="setMine" data-v="no">Absent</button>`;
   /* Match play : les boutons passent sur une demi-largeur, l'autre moitie
      ouvre l'ecran des departs. */
-  const body = flHas(efType(ev))
+  const tuile = plHas(efType(ev)) ? plTile(ev) : flHas(efType(ev)) ? flTile(ev) : '';
+  const body = tuile
     ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:stretch">
-        <div style="display:flex;flex-direction:column;gap:8px">${yesBtn}${noBtn}</div>${flTile(ev)}</div>`
+        <div style="display:flex;flex-direction:column;gap:8px">${yesBtn}${noBtn}</div>${tuile}</div>`
     : `<div class="flex">${yesBtn}${noBtn}</div>`;
   return `<div class="card"><div class="toprow"><div class="t14">Ta participation</div>${ev.max ? `<span class="pill ${full ? 'no' : 'yes'}">${full ? 'Complet' : left + ' place' + (left > 1 ? 's' : '') + ' libre' + (left > 1 ? 's' : '')} · ${yesCount(ev)} / ${ev.max}</span>` : ''}</div>
   ${info}${body}</div>`;
@@ -1552,12 +1868,12 @@ function vDetail(ev) {
   <div style="display:flex;flex-direction:column;gap:8px">
     <span class="badge" style="background:${ev.cancel ? '#9AA3AE' : t.color};color:${ev.cancel ? '#fff' : ink(t.color)}">${ev.cancel ? 'Annulé · ' : ''}${esc(typeText(ev))}</span>
     <h2${ev.cancel ? ' class="strike"' : ''}>${ev.open && !ev.cancel ? CALLMK + ' ' : ''}${ev.imp && !ev.cancel ? STAR + ' ' : ''}${esc(ev.title)}</h2>
-    <div class="sub" style="font-weight:500">${longDate(ev.date)}${ev.time ? ' · ' + esc(timeText(ev)) : ''}</div>
+    <div class="sub" style="font-weight:500">${dateText(ev)}${ev.time ? ' · ' + esc(timeText(ev)) : ''}</div>
     ${ev.place ? `<div class="sub" style="font-weight:500">${esc(ev.place)}</div>` : ''}
     ${lockH(ev) && !ev.cancel ? `<div class="small" style="font-weight:600;color:${lockOn(ev) ? 'var(--or)' : 'inherit'}">${lockOn(ev)
       ? 'Désistements fermés depuis le ' + esc(lockWhen(ev))
       : 'Désistements possibles jusqu’au ' + esc(lockWhen(ev)) + ' · ' + lockH(ev) + ' h avant'}</div>` : ''}
-    ${ev.closed && !ev.cancel ? `<div class="small" style="font-weight:600;color:var(--or)">Inscriptions fermées</div>` : ''}
+    ${isClosed(ev) && !ev.cancel ? `<div class="small" style="font-weight:600;color:var(--or)">Inscriptions fermées${plShut(ev) && !ev.closed ? ' · poules composées' : ''}</div>` : ''}
     ${ev.free ? `<div style="font-size:13px;font-weight:700;color:var(--or)">${ev.open ? 'Appel à tous' : 'Partie libre'} · organisé${ev.open ? '' : 'e'} par ${esc(nameOf(ev.org))}</div>` : ''}
     ${ev.open && ev.org === mk ? '<div class="small">Les joueurs intéressés répondent « Présent ». Compose ensuite les parties dans Résultats.</div>' : ''}
     ${ev.notes ? `<div class="small">${esc(ev.notes)}</div>` : ''}
@@ -1616,7 +1932,9 @@ function vDetail(ev) {
         ${gs.map(x => `<a class="btn" style="display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:14px" href="${esc(waHref(x.phone) + '?text=' + encodeURIComponent(txt))}" target="_blank" rel="noopener">${esc(x.name)} — parent de ${esc(x.player)}${x.r === 'yes' ? ' · présent' : x.r === 'no' ? ' · absent' : ' · sans réponse'}</a>`).join('')}
       </div>`;
     })()}</div>` : ''}
-  ${cap && !ev.cancel ? `<button class="btn ${ev.closed ? 'sel' : ''}" data-a="toggleClosed">${ev.closed ? 'Rouvrir les inscriptions' : 'Fermer les inscriptions'}</button>` : ''}
+  ${cap && !ev.cancel ? (plShut(ev) && !ev.closed
+    ? `<div class="small">Inscriptions fermées d’office : les poules sont composées. Supprime-les pour rouvrir.</div>`
+    : `<button class="btn ${ev.closed ? 'sel' : ''}" data-a="toggleClosed">${ev.closed ? 'Rouvrir les inscriptions' : 'Fermer les inscriptions'}</button>`) : ''}
   ${cap && !ev.free && !ev.cancel ? `<button class="btn ${ev.imp ? 'sel' : ''}" data-a="toggleImp">${ev.imp ? 'Retirer le marquage' : 'Marquer comme important'}</button>` : ''}
   ${canCancel ? (ev.cancel ? `<button class="btn" data-a="uncancel">Rétablir l’événement</button>`
     : U.cancelAsk ? `<div class="cxbox"><div class="t14" style="font-weight:800">Annuler cet événement ?</div>
@@ -1649,7 +1967,7 @@ function matchKeys(ev) {
 function vResults(ev) {
   const mk = me(), cap = capView(), isIC = isTeamMatch(ev.type);
   let html = `<div class="top"><div><button class="back" data-a="backDetail">${ICON.back}Événement</button></div>
-  <div style="display:flex;flex-direction:column;gap:4px"><h2>Résultats</h2><div class="t14">${esc(ev.title)}</div><div class="small">${esc(typeText(ev))} · ${longDate(ev.date)}</div></div></div>
+  <div style="display:flex;flex-direction:column;gap:4px"><h2>Résultats</h2><div class="t14">${esc(ev.title)}</div><div class="small">${esc(typeText(ev))} · ${dateText(ev)}</div></div></div>
   <div class="scroll" id="scroll" style="gap:14px">`;
   if (isMPt(efType(ev))) {
     const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []);
@@ -1668,21 +1986,13 @@ function vResults(ev) {
         ${cap ? `<button class="mini" data-a="move" data-v="${i}:-1" aria-label="Monter">${ICON.up}</button><button class="mini" data-a="move" data-v="${i}:1" aria-label="Descendre">${ICON.down}</button>` : ''}</div>` : ''}
       <div class="vs"><div class="t14" style="font-size:13px">${esc(aT)}</div><div class="small" style="font-weight:800">VS</div><div class="t14" style="font-size:13px;text-align:right">${esc(bT)}</div></div>
       <div class="toprow" style="flex-wrap:wrap"><span class="pill ${cls}" style="max-width:100%">${esc(txt)}</span>
-      ${canRes || inParty(pt) ? `<span style="display:flex;gap:6px;margin-left:auto">${cap && !ev.free && !pt.fl ? `<button class="edit" style="color:var(--red)" data-a="delParty" data-v="${i}" aria-label="Retirer cette partie">Retirer</button>` : ''}<button class="edit" data-a="editParty" data-v="${i}">${pt.outcome ? 'Modifier' : 'Saisir'}</button></span>` : ''}</div></div>`;
+      ${canRes || inParty(pt) ? `<span style="display:flex;gap:6px;margin-left:auto">${cap && !ev.free && !pt.fl && !pt.pl ? `<button class="edit" style="color:var(--red)" data-a="delParty" data-v="${i}" aria-label="Retirer cette partie">Retirer</button>` : ''}<button class="edit" data-a="editParty" data-v="${i}">${pt.outcome ? 'Modifier' : 'Saisir'}</button></span>` : ''}</div></div>`;
     }).join('');
     const ep = has(U.pEdit) && P[U.pEdit] ? P[U.pEdit] : null;
     html += `<div class="toprow"><div style="font-size:16px;font-weight:800">${isIC ? 'Ordre de départ' : 'Parties'}</div>
       <div style="font-size:13px;font-weight:800;color:var(--g)">${!ev.free && any ? (isIC ? 'Nous ' + half(won) + ' – ' + half(lost) + ' ' + esc(ev.club || '') : 'Équipe ' + half(won) + ' – ' + half(lost)) : ''}</div></div>
       ${cards || '<div class="small">Aucune partie encore.' + (cap && !ev.free ? ' Ajoute les départs ci-dessous.' : '') + '</div>'}`;
-    if (ep && (canRes || inParty(ep))) {
-      const M = (ev.holes || 18) === 9 ? M9 : M18;
-      html += `<div class="panel"><div class="t14" style="font-weight:800">Qui gagne ?</div>
-      <button class="btn left ${U.pOut === 'win' ? 'sel' : ''}" data-a="pOut" data-v="win">${esc(names(ep.a))} gagne</button>
-      <button class="btn left ${U.pOut === 'half' ? 'sel' : ''}" data-a="pOut" data-v="half">Partagé (all square)</button>
-      <button class="btn left ${U.pOut === 'loss' ? 'sel' : ''}" data-a="pOut" data-v="loss">${esc(names(ep.b))} gagne</button>
-      ${U.pOut !== 'half' ? `<label class="f">Écart<select class="in" data-f="pMargin">${M.map(m => `<option ${m === U.pMargin ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
-      <div class="flex"><button class="btn" data-a="cancelParty">Annuler</button><button class="btn primary" data-a="saveResult">Valider</button></div></div>`;
-    }
+    if (ep && (canRes || inParty(ep))) html += scoreBox(ev, ep);
     if (((cap && !ev.free) || (ev.open && ev.org === mk)) && !ep) {
       if (!U.addParty) html += `<button class="btn dashed" data-a="openAddParty">${isIC ? '+ Ajouter un départ' : '+ Ajouter une partie'}</button>`;
       else {
@@ -1775,7 +2085,7 @@ function vAdd() {
   const others = members().filter(p => p.k !== me());
   const opts = sel => `<option value="">Choisir…</option>` + others.map(p => `<option value="${esc(p.k)}" ${p.k === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const isRW = f.type === 'rwgc', rwMatch = isRW && f.mode === 'match';
-  const isMatch = f.type === 'matchplay' || f.type === 'redtide' || rwMatch, isIC = isTeamMatch(f.type);
+  const isMatch = f.type === 'matchplay' || f.type === 'redtide' || f.type === 'poules' || rwMatch, isIC = isTeamMatch(f.type);
   return `<div class="top"><div class="toprow"><button class="back" style="color:var(--mut)" data-a="backList">Annuler</button><div class="t15" style="font-weight:800">${U.edit ? 'Modifier' : cap ? 'Nouvel événement' : 'Nouvelle partie'}</div><button class="back" data-a="saveEvent">${U.edit ? 'Enregistrer' : 'Créer'}</button></div></div>
   <div class="scroll" id="scroll" style="gap:16px">
   ${U.edit ? `<div class="small">Les réponses des joueurs et les résultats déjà saisis sont conservés.${!cap ? ' Les joueurs de la partie ne sont pas modifiables ici.' : ''}</div>` : ''}
@@ -1799,7 +2109,8 @@ function vAdd() {
         others.filter(p => !pris.includes(p.k)).map(p => `<option value="${esc(p.k)}" ${p.k === g[i] ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
     }).join('')}</div>` : ''}
   <label class="f">${cap && !isIC ? 'Intitulé' : 'Intitulé (facultatif)'}<input class="in" data-f="f.title" value="${esc(f.title)}"></label>
-  <label class="f">Date<input class="in" type="date" data-f="f.date" value="${esc(f.date)}"></label>
+  <label class="f">${f.type === 'poules' ? 'Premier jour' : 'Date'}<input class="in" type="date" data-f="f.date" value="${esc(f.date)}"></label>
+  ${f.type === 'poules' ? `<label class="f">Dernier jour <span class="small" style="font-weight:500">(les matchs s’étalent sur la période)</span><input class="in" type="date" data-f="f.dend" value="${esc(f.dend || '')}" min="${esc(f.date || '')}"></label>` : ''}
   <div class="row2"><label class="f">${f.open ? 'Départ à partir de' : 'Heure' + (f.end ? ' de début' : '')}<input class="in" type="time" data-f="f.time" value="${esc(f.time)}"></label><label class="f">${f.open ? 'Jusqu’à (facultatif)' : 'Fin (facultatif)'}<input class="in" type="time" data-f="f.end" value="${esc(f.end)}"></label></div>
   ${f.open && f.time ? `<div class="small">Tu es disponible pour un départ ${f.end ? 'entre ' + esc(f.time) + ' et ' + esc(f.end) : 'à partir de ' + esc(f.time)}.</div>` : ''}
   ${f.open ? `<div class="small">Un départ, <b>4 joueurs</b> : toi + 3 autres. L’inscription se ferme une fois le départ complet. Un capitaine peut élargir la limite si besoin.</div>` : ''}
@@ -2415,7 +2726,7 @@ function fillForm(ev) {
 
 function resetForm() {
   U.dup = false; U.edit = null; U.editType = null;
-  U.f = { lock: 0, mode: 'stroke', max: '', slots: [], type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
+  U.f = { lock: 0, mode: 'stroke', max: '', slots: [], dend: '', type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
   U.fErr = '';
 }
 const A = {
@@ -2449,7 +2760,7 @@ const A = {
   open: v => { U.view = 'detail'; U.sel = v; U.confirmDel = false; U.cancelAsk = false; U.shareNote = ''; U.shareInApp = false; U.justCreated = false; U.askCycle = null; U.msgDel = false;
     msgMarkRead(getEv(v)); render(); },
   backList: () => { U.view = 'list'; U.sel = null; U.selPlayer = null; U.justCreated = false; render(); },
-  backDetail: () => { U.view = 'detail'; U.pEdit = null; U.addParty = false; U.xEdit = null; U.flRepl = null; render(); },
+  backDetail: () => { U.view = 'detail'; U.pEdit = null; U.addParty = false; U.xEdit = null; U.flRepl = null; U.plNew = []; U.plErr = ''; render(); },
   openResults: () => { U.view = 'results'; U.pEdit = null; U.addParty = false; U.xEdit = null; render(); },
   openAdd: () => { resetForm(); U.view = 'add'; render(); },
   /* Duplication : on reprend la definition de l'evenement, jamais les
@@ -2457,6 +2768,7 @@ const A = {
   editEvent: () => {
     const ev = S.events.find(e => e.id === U.sel); if (!ev) return;
     fillForm(ev); U.f.date = ev.date || '';
+    U.f.dend = ev.dend || '';
     U.edit = ev.id; U.editType = ev.type; U.dup = false; U.view = 'add'; U.fErr = ''; render();
   },
   dupEvent: () => {
@@ -2469,7 +2781,7 @@ const A = {
     if (ev.date < isoToday() && !capView()) return toast('Événement passé : réponses figées.');
     /* Inscriptions fermees : on ne peut plus s'ajouter, mais toujours se
        declarer absent. */
-    if (!capView() && v === 'yes' && ev.closed && (ev.r || {})[k] !== 'yes')
+    if (!capView() && v === 'yes' && isClosed(ev) && (ev.r || {})[k] !== 'yes')
       return toast(capList() ? 'Inscriptions fermées — préviens ' + capList() + '.' : 'Inscriptions fermées — préviens ton capitaine.');
     /* Verrou de desistement : on bloque le retrait, jamais l'inscription. */
     if (!capView() && v !== 'yes' && (ev.r || {})[k] === 'yes' && lockOn(ev))
@@ -2566,7 +2878,7 @@ const A = {
   tellCap: async () => {
     const ev = getEv(U.sel); if (!ev) return;
     const txt = [nameOf(me()) + ' — désistement',
-      typeOf(ev.type).l + ' · ' + longDate(ev.date) + (ev.time ? ' · ' + timeText(ev) : ''),
+      typeOf(ev.type).l + ' · ' + dateText(ev) + (ev.time ? ' · ' + timeText(ev) : ''),
       '', 'Je ne pourrai finalement pas être là. Désolé pour le dérangement.'].join('\n');
     try { if (navigator.share) { await navigator.share({ text: txt }); return; } }
     catch (e) { if (e && e.name === 'AbortError') return; }
@@ -2589,7 +2901,9 @@ const A = {
     if (!f.date) return err('La date est obligatoire.');
     if (f.end && !f.time) return err('Indique l’heure de début avant l’heure de fin.');
     if (f.end && f.time && f.end <= f.time) return err('L’heure de fin doit être après l’heure de début.');
+    if (f.type === 'poules' && f.dend && f.dend < f.date) return err('Le dernier jour doit suivre le premier.');
     const ev = { type: f.type, title: (f.title || '').trim(), date: f.date, time: f.time || '', place: (f.place || '').trim(), r: {}, createdBy: mk, createdAt: Date.now() };
+    if (f.type === 'poules' && f.dend) ev.dend = f.dend;
     if (f.end) ev.end = f.end;
     if (f.imp) ev.imp = true;
     if (f.notes) ev.notes = f.notes.trim();
@@ -2632,7 +2946,7 @@ const A = {
       // group, invited et sideA/sideB restent intacts.
       const id = U.edit;
       const up = { type: ev.type, title: ev.title, date: ev.date, time: ev.time, place: ev.place };
-      ['end', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock', 'mode'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
+      ['end', 'dend', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock', 'mode'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
       up.home = isTeamMatch(ev.type) ? ev.home : deleteField();
       U.edit = null; U.view = 'detail'; render();
       return safe(() => updateDoc(evRef(id), up), 'Événement modifié');
@@ -2657,15 +2971,24 @@ const A = {
   editParty: i => { const ev = getEv(U.sel); const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []); const p = P[Number(i)]; U.pEdit = Number(i); U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; U.addParty = false; render(); },
   pOut: v => { U.pOut = v; render(); },
   cancelParty: () => { U.pEdit = null; render(); },
+  /* Effacer rend la partie « a saisir » sans la supprimer : l'appariement
+     vient du depart ou de la poule et doit rester. */
+  clearResult: () => {
+    const ev = getEv(U.sel); const P = (ev.parties || []).map(x => ({ ...x }));
+    const q = P[U.pEdit]; if (!q) return;
+    delete q.outcome; delete q.margin;
+    U.pEdit = null; render();
+    safe(() => updateDoc(evRef(ev.id), { parties: koAfter(ev, P) }), 'Résultat effacé');
+  },
   saveResult: () => {
     const ev = getEv(U.sel); const P = (ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : [])).map(x => ({ ...x }));
     P[U.pEdit] = { ...P[U.pEdit], outcome: U.pOut, margin: U.pOut === 'half' ? '' : U.pMargin };
     U.pEdit = null; render();
-    safe(() => updateDoc(evRef(ev.id), { parties: P }), 'Résultat enregistré');
+    safe(() => updateDoc(evRef(ev.id), { parties: koAfter(ev, P) }), 'Résultat enregistré');
   },
   /* departs (flys) */
   openFlights: () => {
-    U.view = 'flights'; U.flNew = []; U.flFour = false; U.flErr = ''; U.flRepl = null; render();
+    U.view = 'flights'; U.flNew = []; U.flFour = false; U.flErr = ''; U.flRepl = null; U.pEdit = null; render();
     /* Les parties naissent des departs. Ce rattrapage ne peut pas rester
        reserve au capitaine : sans lui, aucun bouton Saisir n'apparait, et sur
        un appel a tous aucun capitaine ne passe jamais. */
@@ -2678,6 +3001,12 @@ const A = {
   flScore: i => {
     const ev = getEv(U.sel), p = (ev.parties || [])[Number(i)]; if (!p) return;
     U.view = 'results'; U.pEdit = Number(i); U.addParty = false;
+    U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; render();
+  },
+  /* Saisie sur place : on reste sur l'ecran, le panneau s'ouvre sous la ligne. */
+  scoreHere: i => {
+    const ev = getEv(U.sel), p = (ev.parties || [])[Number(i)]; if (!p) return;
+    U.pEdit = U.pEdit === Number(i) ? null : Number(i);
     U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; render();
   },
   flPick: k => {
@@ -2712,6 +3041,72 @@ const A = {
       i >= 0 ? nameOf(k) + ' n’est plus adjoint' : nameOf(k) + ' est capitaine adjoint');
   },
   sqSort: v => { U.sqSort = v === 'hcp' ? 'hcp' : 'name'; render(); },
+  openPools: () => {
+    U.view = 'pools'; U.plNew = []; U.plErr = ''; U.plSee = null; U.pEdit = null; render();
+    /* Les parties naissent des poules, comme pour les departs : sans ce
+       rattrapage aucun bouton Saisir n'apparait. */
+    const ev = getEv(U.sel);
+    if (ev && plOf(ev).length) {
+      const P = plSync(ev, plOf(ev));
+      if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
+    }
+  },
+  openKo: () => {
+    U.view = 'ko'; U.koSwap = null; U.pEdit = null; render();
+    const ev = getEv(U.sel); if (!ev) return;
+    /* Un tour devient jouable des que le precedent est tranche : on cree les
+       parties manquantes a chaque passage, comme pour les poules. */
+    const P = koSync(ev);
+    if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
+  },
+  koGen: () => {
+    const ev = getEv(U.sel), ko = koSeed(ev);
+    if (!ko.main.length && !ko.cons.length) return toast('Compose d’abord au moins une poule.');
+    U.view = 'ko'; U.koSwap = null; render();
+    const apres = Object.assign({}, ev, { ko });
+    safe(() => updateDoc(evRef(ev.id), { ko, parties: koSync(apres) }), 'Tableaux générés');
+  },
+  koDel: () => {
+    const ev = getEv(U.sel);
+    const apres = Object.assign({}, ev, { ko: {} });
+    U.view = 'pools'; U.koSwap = null; render();
+    safe(() => updateDoc(evRef(ev.id), { ko: deleteField(), parties: koSync(apres) }), 'Tableaux supprimés');
+  },
+  koSee: v => { U.koSee = U.koSee === String(v) ? null : String(v); U.pEdit = null; U.koSwap = null; render(); },
+  koSwap: v => { U.koSwap = U.koSwap === String(v) ? null : String(v); render(); },
+  koCancel: () => { U.koSwap = null; render(); },
+  koPick: k => {
+    const ev = getEv(U.sel), [side, ti, slot] = String(U.koSwap || '').split(':');
+    U.koSwap = null; if (!side) return render();
+    const T = koOf(ev, side).map(t => Object.assign({}, t));
+    const sortant = T[Number(ti)][slot];
+    T.forEach(t => ['a', 'b'].forEach(sl => { if (t[sl] === k) t[sl] = sortant; }));
+    T[Number(ti)][slot] = k;
+    const ko = Object.assign({}, ev.ko || {}); ko[side] = T;
+    render();
+    safe(() => updateDoc(evRef(ev.id), { ko, parties: koSync(Object.assign({}, ev, { ko })) }),
+      nameOf(k) + ' et ' + nameOf(sortant) + ' ont échangé');
+  },
+  plOpen: v => { U.plSee = U.plSee === String(v) ? null : String(v); render(); },
+  plPick: k => {
+    const sel = (U.plNew || []).slice(), i = sel.indexOf(k);
+    if (i >= 0) sel.splice(i, 1); else if (sel.length < 5) sel.push(k);
+    U.plNew = sel; U.plErr = ''; render();
+  },
+  plClear: () => { U.plNew = []; U.plErr = ''; render(); },
+  plSave: () => {
+    const ev = getEv(U.sel), sel = (U.plNew || []).slice();
+    if (sel.length < 3) { U.plErr = 'Il faut au moins 3 joueurs dans une poule.'; return render(); }
+    const G = plOf(ev).concat([{ p: sel }]);
+    U.plNew = []; U.plErr = ''; render();
+    safe(() => updateDoc(evRef(ev.id), { pools: G, parties: plSync(ev, G) }), 'Poule ' + plName(G.length - 1) + ' créée');
+  },
+  plDel: i => {
+    const ev = getEv(U.sel), G = plOf(ev).slice();
+    if (!G[Number(i)]) return;
+    G.splice(Number(i), 1); render();
+    safe(() => updateDoc(evRef(ev.id), { pools: G, parties: plSync(ev, G) }), 'Poule supprimée');
+  },
   flReplOpen: v => { U.flRepl = String(v); render(); },
   flReplCancel: () => { U.flRepl = null; render(); },
   flRepl: k => {
