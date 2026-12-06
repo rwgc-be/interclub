@@ -172,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v10.8";   // a incrementer a chaque publication
+const VERSION = "v11.0";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -764,6 +764,7 @@ function view() {
   else if (U.view === 'results' && getEv(U.sel)) body = vResults(getEv(U.sel));
   else if (U.view === 'flights' && getEv(U.sel)) body = vFlights(getEv(U.sel));
   else if (U.view === 'pools' && getEv(U.sel)) body = vPools(getEv(U.sel));
+  else if (U.view === 'ko' && getEv(U.sel)) body = vKo(getEv(U.sel));
   else if (U.view === 'add') body = vAdd();
   else if (U.view === 'player' && U.selPlayer) body = vFiche(U.selPlayer, true);
   else if (U.view === 'matches' && U.selPlayer) body = vMatches(U.selPlayer);
@@ -1296,6 +1297,11 @@ const FL_GAP = 10;
    et c'est elle qui decide s'il appartient encore a l'avenir. Sans date, un
    evenement serait range dans le passe et disparaitrait de l'agenda. */
 const lastDay = e => (e && (e.dend || e.date)) || '';
+/* Des que les poules existent, le terrain est fige : un inscrit de la derniere
+   heure n'y aurait pas sa place. Les inscriptions se ferment donc d'elles-memes,
+   sans que le capitaine ait a y penser. */
+const plShut = ev => !!ev && plHas(efType(ev)) && plOf(ev).length > 0;
+const isClosed = ev => !!(ev && ev.closed) || plShut(ev);
 const dateText = e => !e ? '' : e.dend && e.dend !== e.date
   ? 'du ' + longDate(e.date) + ' au ' + longDate(e.dend)
   : longDate(e.date);
@@ -1418,6 +1424,129 @@ function plTile(ev) {
     <span class="small" style="font-weight:700">${esc(sub)}</span>
     <span class="small">Cliquer pour voir les poules</span></button>`;
 }
+/* ---------- tableaux finaux ---------- */
+const koOf = (ev, side) => (((ev && ev.ko) || {})[side]) || [];
+const KO_SIDES = [['main', 'Tableau principal'], ['cons', 'Consolante']];
+/* Un tableau ne garde que son premier tour. Les suivants se deduisent des
+   vainqueurs : rien a resynchroniser a la main, et aucun risque qu'un tour
+   affiche un joueur que le tour precedent a elimine. */
+/* bye : vrai au premier tour seulement. Ailleurs, une place vide veut dire
+   « le tour precedent n'est pas joue », surement pas « l'autre est exempt » —
+   sans quoi la finale se donnerait un vainqueur des la premiere demie. */
+function koWinner(ev, t, bye) {
+  if (!t) return null;
+  if (t.a && !t.b) return bye ? t.a : null;
+  if (!t.a || !t.b) return null;
+  const pi = flFind(ev, { a: [t.a], b: [t.b] });
+  const q = pi >= 0 ? ev.parties[pi] : null;
+  if (!q || !q.outcome || q.outcome === 'half') return null;
+  const gagne = q.outcome === 'win' ? q.a[0] : q.b[0];
+  return gagne;
+}
+function koRounds(ev, side) {
+  const first = koOf(ev, side).map(t => ({ a: t.a || null, b: t.b || null }));
+  if (!first.length) return [];
+  const rounds = [first];
+  let cur = first, ri = 0;
+  while (cur.length > 1) {
+    const next = [];
+    for (let i = 0; i < cur.length; i += 2) next.push({ a: koWinner(ev, cur[i], ri === 0), b: koWinner(ev, cur[i + 1], ri === 0) });
+    rounds.push(next); cur = next; ri++;
+  }
+  return rounds;
+}
+const KO_TOURS = { 1: 'Finale', 2: 'Demi-finales', 4: 'Quarts de finale', 8: 'Huitièmes de finale' };
+const koTour = n => KO_TOURS[n] || (n * 2) + 'es de finale';
+/* Toutes les rencontres connues des deux tableaux, pour en faire des parties. */
+function koSync(ev) {
+  const pairs = [];
+  KO_SIDES.forEach(([side]) => koRounds(ev, side).forEach(r => r.forEach(t => {
+    if (t.a && t.b) pairs.push({ a: [t.a], b: [t.b], four: false });
+  })));
+  return syncParties(ev, pairs, 'ko');
+}
+/* Placement dans un tableau. On classe d'abord les joueurs au merite : tous
+   les premiers de poule entre eux, puis tous les deuxiemes, et ainsi de
+   suite ; a chaque rang, les points puis les up departagent. On apparie
+   ensuite le mieux classe au moins bien classe, et les places vides tombent
+   donc sur les meilleurs, qui sont exempts. Huit qualifies font des quarts,
+   douze ou seize des huitiemes. */
+function koOrder(lignes) {
+  const out = [];
+  for (let pos = 0; ; pos++) {
+    const rang = lignes.map(r => r[pos]).filter(Boolean);
+    if (!rang.length) break;
+    rang.sort((x, y) => y.pts - x.pts || y.up - x.up || nameOf(x.k).localeCompare(nameOf(y.k), 'fr'));
+    rang.forEach(x => out.push(x.k));
+  }
+  return out;
+}
+function koDraw(noms) {
+  if (!noms.length) return [];
+  let t = 2; while (t < noms.length) t *= 2;
+  const L = noms.slice(); while (L.length < t) L.push(null);
+  const out = [];
+  for (let i = 0; i < t / 2; i++) out.push({ a: L[i] || null, b: L[t - 1 - i] || null });
+  return out;
+}
+function koSeed(ev) {
+  const R = plOf(ev).map(g => plRank(ev, g));
+  return {
+    main: koDraw(koOrder(R.map(r => r.slice(0, 2)))),
+    cons: koDraw(koOrder(R.map(r => r.slice(2))))
+  };
+}
+function koTie(ev, t, boss, mk, side, ri, ti) {
+  const nom = k => k ? esc(nameOf(k)) : '<span class="small">à désigner</span>';
+  if (t.a && !t.b) return `<div class="li"><div class="grow t14">${nom(t.a)} <span class="small">${ri === 0 ? 'exempt' : 'attend son adversaire'}</span></div></div>`;
+  if (!t.a || !t.b) return `<div class="li"><div class="grow t14 small">${t.a ? nom(t.a) + ' attend son adversaire' : 'En attente du tour précédent'}</div></div>`;
+  const pi = flFind(ev, { a: [t.a], b: [t.b] }), q = pi >= 0 ? ev.parties[pi] : null;
+  const peut = boss || t.a === mk || t.b === mk;
+  const modif = boss && ri === 0;
+  return `<div class="li"><div class="grow t14">${nom(t.a)} <span class="small">contre</span> ${nom(t.b)}
+    <span class="small"${q && q.outcome === 'half' ? ' style="color:var(--or);font-weight:700"' : ''}>${q && q.outcome === 'half' ? 'Partagé — à départager pour la suite' : esc(flOutText(q))}</span></div>
+    ${modif ? `<button class="pill click" data-a="koSwap" data-v="${side}:${ti}:a" aria-label="Changer le premier joueur">⇄</button>` : ''}
+    ${peut && pi >= 0 ? `<button class="pill click" data-a="flScore" data-v="${pi}" style="margin-left:4px">${q && q.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`;
+}
+/* Choisir le remplacant d'une place du premier tour : tout joueur du meme
+   tableau, les deux echangent. */
+function koSwapBox(ev, side, ti, slot) {
+  const T = koOf(ev, side), cur = (T[ti] || {})[slot] || null;
+  const tous = [];
+  T.forEach((t, i) => ['a', 'b'].forEach(sl => { if (t[sl] && !(i === ti && sl === slot)) tous.push(t[sl]); }));
+  if (!tous.length) return '<div class="li small">Personne avec qui échanger.</div>';
+  return `<div class="panel" style="gap:8px"><div class="t14" style="font-weight:800">Remplacer ${esc(cur ? nameOf(cur) : 'cette place')}</div>
+  <div class="small">Les deux joueurs échangent leur place dans le tableau.</div>
+  <div class="list">${tous.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'fr')).map(k =>
+    `<button class="li click" data-a="koPick" data-v="${esc(k)}"><div class="av">${esc(initials(nameOf(k)))}</div>
+     <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(k))}</div></button>`).join('')}</div>
+  <button class="btn" data-a="koCancel">Annuler</button></div>`;
+}
+function vKo(ev) {
+  const boss = flBoss(ev), mk = me();
+  let html = `<div class="top"><div><button class="back" data-a="openPools">${ICON.back}Poules</button></div></div>
+  <div class="scroll" id="scroll" style="gap:14px">
+  <div style="display:flex;flex-direction:column;gap:4px"><h2>Tableaux finaux</h2>
+    <div class="sub" style="font-weight:500">${esc(ev.title)}</div></div>`;
+  KO_SIDES.forEach(([side, titre]) => {
+    const rounds = koRounds(ev, side);
+    if (!rounds.length) return;
+    html += `<div class="card"><div class="t14" style="font-weight:800">${titre}</div>`;
+    rounds.forEach((r, ri) => {
+      html += `<div class="toprow small" style="padding:0 4px;font-weight:700"><span>${esc(koTour(r.length))}</span></div>
+      <div class="list">${r.map((t, ti) => koTie(ev, t, boss, mk, side, ri, ti)
+        + (boss && ri === 0 && U.koSwap === side + ':' + ti + ':a' ? koSwapBox(ev, side, ti, 'a') : '')
+        + (boss && ri === 0 && U.koSwap === side + ':' + ti + ':b' ? koSwapBox(ev, side, ti, 'b') : '')).join('')}</div>`;
+    });
+    const fin = rounds[rounds.length - 1][0], gagnant = koWinner(ev, fin, rounds.length === 1);
+    if (gagnant) html += `<div class="small" style="font-weight:800;color:var(--g)">Vainqueur : ${esc(nameOf(gagnant))}</div>`;
+    html += '</div>';
+  });
+  if (boss) html += `<div class="card"><div class="small">Regénérer refait les deux tableaux depuis le classement des poules et efface les résultats déjà saisis dans les tableaux.</div>
+    <button class="btn" data-a="koGen">Regénérer depuis les poules</button>
+    <button class="btn danger" data-a="koDel">Supprimer les tableaux</button></div>`;
+  return html + '</div>';
+}
 /* Les matchs d'un seul joueur dans sa poule, deplies sous son nom. */
 function plMatchList(ev, g, k, boss, mk) {
   const ms = plMatches(g).filter(m => m.a[0] === k || m.b[0] === k);
@@ -1473,6 +1602,17 @@ function vPools(ev) {
     ${boss ? `<button class="btn danger" data-a="plDel" data-v="${i}">Supprimer la poule ${esc(plName(i))}</button>` : ''}</div>`;
   });
 
+  if (G.length) {
+    const prets = koOf(ev, 'main').length || koOf(ev, 'cons').length;
+    const reste = G.reduce((a, g) => a + plMatches(g).filter(m => {
+      const pi = flFind(ev, m); return !(pi >= 0 && ev.parties[pi].outcome); }).length, 0);
+    html += `<div class="card"><div class="t14" style="font-weight:800">Tableaux finaux</div>
+    ${prets ? '<div class="small">Les deux tableaux sont lancés.</div>'
+      : `<div class="small">${reste ? reste + ' match' + (reste > 1 ? 's' : '') + ' de poule sans résultat. Tu peux générer quand même, mais le classement bougera encore.' : 'Tous les résultats de poule sont saisis.'}</div>`}
+    ${prets ? `<button class="btn primary" data-a="openKo">Voir les tableaux</button>`
+      : boss ? `<button class="btn primary" data-a="koGen">Générer les tableaux</button>`
+      : '<div class="small">Ton capitaine les lancera ici.</div>'}</div>`;
+  }
   if (boss) {
     html += `<div class="card"><div class="t14" style="font-weight:800">Ajouter une poule</div>
     <div class="small">Touche de 3 à 5 joueurs. Chacun rencontrera tous les autres de sa poule.</div>
@@ -1611,14 +1751,14 @@ function vParticipation(ev, my) {
   else yesBtn = `<button class="btn" data-a="setMine" data-v="yes">Présent</button>`;
   /* Inscriptions fermees par le capitaine : on ne s'ajoute plus. Celui qui
      est deja inscrit garde son bouton, il n'a rien a faire. */
-  const shut = !capView() && ev.closed && my !== 'yes';
+  const shut = !capView() && isClosed(ev) && my !== 'yes';
   if (shut) {
-    info += `<div class="small"><b>Inscriptions fermées.</b> ${capList() ? 'Préviens ' + esc(capList()) : 'Préviens ton capitaine'} si tu veux encore en être. Tu peux toujours te déclarer absent.</div>`;
+    info += `<div class="small"><b>Inscriptions fermées.</b> ${plShut(ev) && !ev.closed ? 'Les poules sont composées. ' : ''}${capList() ? 'Préviens ' + esc(capList()) : 'Préviens ton capitaine'} si tu veux encore en être. Tu peux toujours te déclarer absent.</div>`;
     /* Volontairement cliquable, et non desactive : un bouton desactive
        avale le clic sans rien dire. Ici le clic declenche le message. */
     yesBtn = `<button class="btn" style="opacity:.5" data-a="setMine" data-v="yes">Présent</button>`;
-  } else if (capView() && ev.closed) {
-    info += `<div class="small"><b>Inscriptions fermées.</b> Les joueurs ne peuvent plus s’ajouter ; toi, si.</div>`;
+  } else if (capView() && isClosed(ev)) {
+    info += `<div class="small"><b>Inscriptions fermées.</b> ${plShut(ev) && !ev.closed ? 'Les poules sont composées, les joueurs ne peuvent plus s’ajouter' : 'Les joueurs ne peuvent plus s’ajouter'} ; toi, si.</div>`;
   }
   const left = ev.max ? ev.max - yesCount(ev) : null;
   /* Desistement verrouille : le bouton Absent est neutralise et remplace par
@@ -1694,7 +1834,7 @@ function vDetail(ev) {
     ${lockH(ev) && !ev.cancel ? `<div class="small" style="font-weight:600;color:${lockOn(ev) ? 'var(--or)' : 'inherit'}">${lockOn(ev)
       ? 'Désistements fermés depuis le ' + esc(lockWhen(ev))
       : 'Désistements possibles jusqu’au ' + esc(lockWhen(ev)) + ' · ' + lockH(ev) + ' h avant'}</div>` : ''}
-    ${ev.closed && !ev.cancel ? `<div class="small" style="font-weight:600;color:var(--or)">Inscriptions fermées</div>` : ''}
+    ${isClosed(ev) && !ev.cancel ? `<div class="small" style="font-weight:600;color:var(--or)">Inscriptions fermées${plShut(ev) && !ev.closed ? ' · poules composées' : ''}</div>` : ''}
     ${ev.free ? `<div style="font-size:13px;font-weight:700;color:var(--or)">${ev.open ? 'Appel à tous' : 'Partie libre'} · organisé${ev.open ? '' : 'e'} par ${esc(nameOf(ev.org))}</div>` : ''}
     ${ev.open && ev.org === mk ? '<div class="small">Les joueurs intéressés répondent « Présent ». Compose ensuite les parties dans Résultats.</div>' : ''}
     ${ev.notes ? `<div class="small">${esc(ev.notes)}</div>` : ''}
@@ -1753,7 +1893,9 @@ function vDetail(ev) {
         ${gs.map(x => `<a class="btn" style="display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:14px" href="${esc(waHref(x.phone) + '?text=' + encodeURIComponent(txt))}" target="_blank" rel="noopener">${esc(x.name)} — parent de ${esc(x.player)}${x.r === 'yes' ? ' · présent' : x.r === 'no' ? ' · absent' : ' · sans réponse'}</a>`).join('')}
       </div>`;
     })()}</div>` : ''}
-  ${cap && !ev.cancel ? `<button class="btn ${ev.closed ? 'sel' : ''}" data-a="toggleClosed">${ev.closed ? 'Rouvrir les inscriptions' : 'Fermer les inscriptions'}</button>` : ''}
+  ${cap && !ev.cancel ? (plShut(ev) && !ev.closed
+    ? `<div class="small">Inscriptions fermées d’office : les poules sont composées. Supprime-les pour rouvrir.</div>`
+    : `<button class="btn ${ev.closed ? 'sel' : ''}" data-a="toggleClosed">${ev.closed ? 'Rouvrir les inscriptions' : 'Fermer les inscriptions'}</button>`) : ''}
   ${cap && !ev.free && !ev.cancel ? `<button class="btn ${ev.imp ? 'sel' : ''}" data-a="toggleImp">${ev.imp ? 'Retirer le marquage' : 'Marquer comme important'}</button>` : ''}
   ${canCancel ? (ev.cancel ? `<button class="btn" data-a="uncancel">Rétablir l’événement</button>`
     : U.cancelAsk ? `<div class="cxbox"><div class="t14" style="font-weight:800">Annuler cet événement ?</div>
@@ -1805,7 +1947,7 @@ function vResults(ev) {
         ${cap ? `<button class="mini" data-a="move" data-v="${i}:-1" aria-label="Monter">${ICON.up}</button><button class="mini" data-a="move" data-v="${i}:1" aria-label="Descendre">${ICON.down}</button>` : ''}</div>` : ''}
       <div class="vs"><div class="t14" style="font-size:13px">${esc(aT)}</div><div class="small" style="font-weight:800">VS</div><div class="t14" style="font-size:13px;text-align:right">${esc(bT)}</div></div>
       <div class="toprow" style="flex-wrap:wrap"><span class="pill ${cls}" style="max-width:100%">${esc(txt)}</span>
-      ${canRes || inParty(pt) ? `<span style="display:flex;gap:6px;margin-left:auto">${cap && !ev.free && !pt.fl ? `<button class="edit" style="color:var(--red)" data-a="delParty" data-v="${i}" aria-label="Retirer cette partie">Retirer</button>` : ''}<button class="edit" data-a="editParty" data-v="${i}">${pt.outcome ? 'Modifier' : 'Saisir'}</button></span>` : ''}</div></div>`;
+      ${canRes || inParty(pt) ? `<span style="display:flex;gap:6px;margin-left:auto">${cap && !ev.free && !pt.fl && !pt.pl ? `<button class="edit" style="color:var(--red)" data-a="delParty" data-v="${i}" aria-label="Retirer cette partie">Retirer</button>` : ''}<button class="edit" data-a="editParty" data-v="${i}">${pt.outcome ? 'Modifier' : 'Saisir'}</button></span>` : ''}</div></div>`;
     }).join('');
     const ep = has(U.pEdit) && P[U.pEdit] ? P[U.pEdit] : null;
     html += `<div class="toprow"><div style="font-size:16px;font-weight:800">${isIC ? 'Ordre de départ' : 'Parties'}</div>
@@ -2609,7 +2751,7 @@ const A = {
     if (ev.date < isoToday() && !capView()) return toast('Événement passé : réponses figées.');
     /* Inscriptions fermees : on ne peut plus s'ajouter, mais toujours se
        declarer absent. */
-    if (!capView() && v === 'yes' && ev.closed && (ev.r || {})[k] !== 'yes')
+    if (!capView() && v === 'yes' && isClosed(ev) && (ev.r || {})[k] !== 'yes')
       return toast(capList() ? 'Inscriptions fermées — préviens ' + capList() + '.' : 'Inscriptions fermées — préviens ton capitaine.');
     /* Verrou de desistement : on bloque le retrait, jamais l'inscription. */
     if (!capView() && v !== 'yes' && (ev.r || {})[k] === 'yes' && lockOn(ev))
@@ -2872,6 +3014,41 @@ const A = {
       const P = plSync(ev, plOf(ev));
       if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
     }
+  },
+  openKo: () => {
+    U.view = 'ko'; U.koSwap = null; render();
+    const ev = getEv(U.sel); if (!ev) return;
+    /* Un tour devient jouable des que le precedent est tranche : on cree les
+       parties manquantes a chaque passage, comme pour les poules. */
+    const P = koSync(ev);
+    if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
+  },
+  koGen: () => {
+    const ev = getEv(U.sel), ko = koSeed(ev);
+    if (!ko.main.length && !ko.cons.length) return toast('Compose d’abord au moins une poule.');
+    U.view = 'ko'; U.koSwap = null; render();
+    const apres = Object.assign({}, ev, { ko });
+    safe(() => updateDoc(evRef(ev.id), { ko, parties: koSync(apres) }), 'Tableaux générés');
+  },
+  koDel: () => {
+    const ev = getEv(U.sel);
+    const apres = Object.assign({}, ev, { ko: {} });
+    U.view = 'pools'; U.koSwap = null; render();
+    safe(() => updateDoc(evRef(ev.id), { ko: deleteField(), parties: koSync(apres) }), 'Tableaux supprimés');
+  },
+  koSwap: v => { U.koSwap = U.koSwap === String(v) ? null : String(v); render(); },
+  koCancel: () => { U.koSwap = null; render(); },
+  koPick: k => {
+    const ev = getEv(U.sel), [side, ti, slot] = String(U.koSwap || '').split(':');
+    U.koSwap = null; if (!side) return render();
+    const T = koOf(ev, side).map(t => Object.assign({}, t));
+    const sortant = T[Number(ti)][slot];
+    T.forEach(t => ['a', 'b'].forEach(sl => { if (t[sl] === k) t[sl] = sortant; }));
+    T[Number(ti)][slot] = k;
+    const ko = Object.assign({}, ev.ko || {}); ko[side] = T;
+    render();
+    safe(() => updateDoc(evRef(ev.id), { ko, parties: koSync(Object.assign({}, ev, { ko })) }),
+      nameOf(k) + ' et ' + nameOf(sortant) + ' ont échangé');
   },
   plOpen: v => { U.plSee = U.plSee === String(v) ? null : String(v); render(); },
   plPick: k => {
