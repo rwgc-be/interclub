@@ -172,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v11.1";   // a incrementer a chaque publication
+const VERSION = "v11.2";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -1344,7 +1344,13 @@ function syncParties(ev, pairs, mark) {
     let p = null;
     for (let i = 0; i < old.length && !p; i++) {
       if (taken.includes(i)) continue;
-      const o = old[i], same = sameSide(o.a, m.a) && sameSide(o.b, m.b), flip = sameSide(o.a, m.b) && sameSide(o.b, m.a);
+      const o = old[i];
+      /* Une partie ne se reconnait pas au seul couple de joueurs : deux
+         joueurs peuvent se rencontrer en poule puis en tableau, et ce sont
+         deux matchs. On ne reprend que les siennes, ou celles qui
+         n'appartiennent a personne — une partie composee a la main. */
+      if ((o.fl || o.pl || o.ko) && !o[mark]) continue;
+      const same = sameSide(o.a, m.a) && sameSide(o.b, m.b), flip = sameSide(o.a, m.b) && sameSide(o.b, m.a);
       if (!same && !flip) continue;
       taken.push(i); p = { a: m.a.slice(), b: m.b.slice(), four: !!m.four }; p[mark] = 1;
       if (o.outcome) { p.outcome = flip ? invOut(o.outcome) : o.outcome; p.margin = o.margin || ''; }
