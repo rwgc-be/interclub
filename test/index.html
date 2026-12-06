@@ -60,7 +60,7 @@ h2{margin:0;font-size:23px;font-weight:800;letter-spacing:-.4px}
 .seg{display:grid;gap:4px;padding:4px;background:#EAEAE3;border-radius:12px}
 .seg button{height:40px;border:none;border-radius:9px;font-size:13px;font-weight:700;background:transparent;color:var(--mut)}
 .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
-.chips{display:flex;flex-wrap:wrap;gap:3px;padding:0 16px 6px;flex-shrink:0}
+.chips{display:flex;flex-wrap:wrap;gap:2px;padding:0 12px 6px;flex-shrink:0}
 .tgl{width:30px;height:26px;flex-shrink:0;border-radius:13px;border:1px solid var(--line2);background:#fff;color:#8A8A84;display:inline-flex;align-items:center;justify-content:center;padding:0}
 .tgl.on{background:var(--gl);border-color:var(--g);color:var(--gd)}
 .fnote{display:flex;align-items:center;gap:8px;padding:0 16px 6px;font-size:11px;font-weight:600;color:var(--gd);flex-shrink:0}
@@ -82,7 +82,7 @@ h2{margin:0;font-size:23px;font-weight:800;letter-spacing:-.4px}
 #fx i{position:absolute;top:-24px;display:block;animation:fxfall linear infinite;will-change:transform}
 @keyframes fxfall{0%{transform:translate3d(0,-24px,0) rotate(0)}100%{transform:translate3d(var(--dx,20px),105vh,0) rotate(var(--rot,180deg))}}
 @media (prefers-reduced-motion: reduce){#fx{display:none}}
-.chip{flex-shrink:0;height:26px;padding:0 8px;border-radius:13px;white-space:nowrap;font-size:11px;font-weight:700;border:1px solid var(--line2);background:#fff;color:var(--ink2)}
+.chip{flex-shrink:0;height:26px;padding:0 7px;border-radius:13px;white-space:nowrap;font-size:11px;font-weight:700;border:1px solid var(--line2);background:#fff;color:var(--ink2)}
 .chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .tabs{display:grid;gap:6px}
 .tab{height:40px;border-radius:10px;font-size:12px;font-weight:800;padding:0 4px;border:2px solid #E2E2DC;background:#fff;color:var(--ink2)}
@@ -104,6 +104,9 @@ h2{margin:0;font-size:23px;font-weight:800;letter-spacing:-.4px}
 .today i{flex:1;height:2px;background:var(--g);border-radius:1px}
 .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px}
 .list{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+/* Sans ceci, le display:flex ci-dessous l'emporte sur l'attribut hidden et la
+   recherche ne masque rien. */
+[hidden]{display:none!important}
 .li{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #F0F0EA;width:100%;background:#fff;border-left:none;border-right:none;border-top:none;text-align:left}
 .li:last-child{border-bottom:none}
 .av{width:34px;height:34px;border-radius:17px;background:var(--grey);color:var(--ink2);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -154,6 +157,7 @@ nav.bot button.on{background:var(--gl);color:var(--gd);font-weight:800}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getMessaging, getToken, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 import { getFirestore, collection, doc, onSnapshot, getDocs, addDoc, updateDoc, deleteDoc, setDoc, query, where, deleteField, arrayUnion, arrayRemove, runTransaction, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ===================== CONFIGURATION ===================== */
@@ -168,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v8.6";   // a incrementer a chaque publication
+const VERSION = "v10.5";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -184,6 +188,8 @@ const TYPES = [
   { v: 'friendly', l: 'Match amical', color: '#2455A4' },
   { v: 'matchplay', l: 'Match play', color: '#F3A345' },
   { v: 'redtide', l: 'Marée rouge', color: '#D82B93' },
+  { v: 'poules', l: 'Tournoi en poules', color: '#0E7490' },
+  { v: 'rwgc', l: 'Compétition RWGC', color: '#4338CA' },
   { v: 'lesson', l: 'Cours', color: '#56B870' },
   { v: 'training', l: 'Entraînement', color: '#166534' },
   { v: 'skills', l: 'Approche et putting', color: '#B45309' },
@@ -222,10 +228,10 @@ const SKILL_RULES = 'Tours de ' + SKILL_HOLES + ' trous à la pépinière, autan
 /* Les deux parcours du club ; 'Autre' laisse la main a un lieu libre. */
 const TERRAINS = ['La Marache', 'Le Lion'];
 const FILTERS = [
-  { k: 'all', l: 'Tous' }, { k: 'ic', l: 'Interclub' }, { k: 'friendly', l: 'Amicaux' }, { k: 'mp', l: 'Match play' }, { k: 'cal', l: 'Sélection' }, { k: 'course', l: 'Parcours' },
+  { k: 'all', l: 'Tous' }, { k: 'ic', l: 'Interclub' }, { k: 'friendly', l: 'Amicaux' }, { k: 'mp', l: 'Match play' }, { k: 'rwgc', l: 'RWGC' }, { k: 'cal', l: 'Sélection' }, { k: 'course', l: 'Parcours' },
   { k: 'training', l: 'Practice' }, { k: 'lesson', l: 'Cours' }, { k: 'social', l: 'Social' }
 ];
-const FMAP = { ic: ['interclub'], friendly: ['friendly'], mp: ['matchplay', 'redtide'], cal: ['selection'], course: ['course18', 'course9'], training: ['training', 'skills'], lesson: ['lesson'], social: ['meal', 'party', 'meeting', 'trip'] };
+const FMAP = { ic: ['interclub'], friendly: ['friendly'], mp: ['matchplay', 'redtide', 'poules'], rwgc: ['rwgc'], cal: ['selection'], course: ['course18', 'course9'], training: ['training', 'skills'], lesson: ['lesson'], social: ['meal', 'party', 'meeting', 'trip'] };
 const M18 = ['1 up','2 up','2&1','3&1','3&2','4&2','4&3','5&3','5&4','6&4','6&5','7&5','7&6','8&6','8&7','9&7','9&8','10&8'];
 const M9 = ['1 up','2 up','2&1','3&1','3&2','4&2','4&3','5&3','5&4'];
 const ST = { yes: 'Présent', no: 'Absent', none: 'À répondre' };
@@ -251,13 +257,20 @@ const PWD_RE = /^(?=.*[A-Z])(?=.*[^A-Za-z0-9]).{8,}$/;
 const PWD_RULE = 'Au moins 8 caractères, dont 1 majuscule et 1 caractère spécial.';
 const K = email => String(email || '').trim().toLowerCase().replace(/\./g, ',');
 const typeOf = v => TYPES.find(t => t.v === v) || TYPES[1];
-const isGolf = t => ['matchplay', 'redtide', 'interclub', 'friendly', 'course18', 'course9'].includes(t);
+const isGolf = t => ['matchplay', 'redtide', 'poules', 'interclub', 'friendly', 'course18', 'course9'].includes(t);
 const isCourse = t => t === 'course18' || t === 'course9';
-const isMPt = t => t === 'matchplay' || t === 'redtide' || isTeamMatch(t);
+const isMPt = t => t === 'matchplay' || t === 'redtide' || t === 'poules' || isTeamMatch(t);
 /* Interclub et match amical partagent toute leur mecanique :
    adversaire, domicile/exterieur, parties et score d'equipe. */
 const isTeamMatch = t => t === 'interclub' || t === 'friendly';
-const holesOf = e => isCourse(e.type) ? (e.type === 'course18' ? 18 : 9) : (e.holes || 18);
+/* Une competition du club se joue soit en stroke play, soit en match play.
+   Le mode choisi a la creation decide de ce que l'evenement porte : des
+   scores, ou des departs et des matchs. Les fonctions de comportement
+   raisonnent donc sur le type EFFECTIF, pas sur le type affiche. */
+const efType = e => !e ? e : e.type === 'rwgc'
+  ? (e.mode === 'match' ? 'matchplay' : (Number(e.holes) === 9 ? 'course9' : 'course18'))
+  : e.type;
+const holesOf = e => isCourse(efType(e)) ? (efType(e) === 'course18' ? 18 : 9) : (e.holes || 18);
 const pad = n => String(n).padStart(2, '0');
 const isoToday = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 const dt = iso => new Date(iso + 'T12:00:00');
@@ -278,6 +291,7 @@ const slotLabel = e => shortDate(e.date) + (e.time ? ' · ' + e.time : '');
 const timeText = e => !e.time ? '' : e.time + (e.end ? ' – ' + e.end : '');
 function typeText(e) {
   if (e.type === 'matchplay' || e.type === 'redtide') return typeOf(e.type).l + ' ' + (e.format === 'foursome' ? 'foursome' : 'simple') + ' · ' + (e.holes || 18) + ' trous';
+  if (e.type === 'rwgc') return typeOf(e.type).l + ' · ' + (e.mode === 'match' ? 'match play' : 'Stableford');
   if (isCourse(e.type)) return typeOf(e.type).l + ' · Stableford';
   if (isTeamMatch(e.type)) return typeOf(e.type).l + ' · ' + (e.home === false ? 'extérieur' : 'domicile') + ' · ' + (e.holes || 18) + ' trous';
   return typeOf(e.type).l;
@@ -290,8 +304,8 @@ function rankRows(list, better) {
 
 /* ---------- Firebase ---------- */
 const configured = !!firebaseConfig.apiKey;
-let auth, db, auth2;
-if (configured) { const app = initializeApp(firebaseConfig); auth = getAuth(app); db = getFirestore(app); auth2 = getAuth(initializeApp(firebaseConfig, 'creator')); }
+let auth, db, auth2, fbApp;
+if (configured) { fbApp = initializeApp(firebaseConfig); auth = getAuth(fbApp); db = getFirestore(fbApp); auth2 = getAuth(initializeApp(firebaseConfig, 'creator')); }
 const APP_URL = 'https://rwgc-be.github.io/interclub/';
 function genPwd() {
   const U_ = 'ABCDEFGHJKLMNPQRSTUVWXYZ', L_ = 'abcdefghijkmnpqrstuvwxyz', D_ = '23456789', X_ = '!?#*@%+';
@@ -350,7 +364,13 @@ const U = S.ui;
 const me = () => S.user ? K(S.user.email) : '';
 const isAdmin = () => !!S.user && ADMINS.map(e => e.toLowerCase()).includes(S.user.email.toLowerCase());
 // L'admin a les droits de gestion (vue capitaine) dans toutes les équipes, sans figurer dans la liste des capitaines
-const isCapReal = () => !!S.team && (isAdmin() || (S.team.captains || []).includes(me()));
+/* Un adjoint a les memes acces qu'un capitaine. Il vit dans sa propre liste :
+   ainsi les regles peuvent lui interdire de toucher a 'captains', donc de
+   retirer un capitaine principal, sans condition a verifier nulle part. */
+const deputies = () => (S.team && S.team.deputies) || [];
+const isDeputy = k => deputies().includes(k);
+const allCaps = () => (S.team ? (S.team.captains || []) : []).concat(deputies());
+const isCapReal = () => !!S.team && (isAdmin() || allCaps().includes(me()));
 const capView = () => isCapReal() && U.roleView === 'cap';
 const members = () => Object.entries((S.team && S.team.members) || {}).map(([k, m]) => ({ k, name: m.name || k, hcp: m.hcp || '', email: m.email || '', demo: !!m.demo })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 const nameOf = k => (S.team && S.team.members && S.team.members[k] && S.team.members[k].name) || (String(k).includes(',') ? String(k).replace(/,/g, '.') : k);
@@ -533,7 +553,7 @@ function computeStats() {
       const inv = ev.free ? (ev.invited || []).includes(k) : memberKeys.includes(k);
       if (inv) { S2[k].conv++; if (ev.r && ev.r[k] === 'yes') S2[k].yes++; }
     });
-    if (isMPt(ev.type)) {
+    if (isMPt(efType(ev))) {
       Object.entries(ev.extra || {}).forEach(([k, e]) => {
         const B = S2[k] && S2[k].pb; if (!B || !e) return;
         if (!has(e.pars) && !has(e.birdies)) return;
@@ -552,11 +572,12 @@ function computeStats() {
           x.pts += sd.res === 'win' ? 1 : sd.res === 'half' ? 0.5 : 0; x.n++;
           const partner = sd.ks.filter(m => m !== k).map(nameOf).join(' & ');
           x.mp.push({ date: ev.date, title: ev.title, four, holes: ev.holes || 18, opp: sd.opp, partner, res: sd.res, margin: pt.margin || '' });
-          x.hist.push({ date: ev.date, title: ev.title, tag: (four ? 'Foursome' : 'Simple') + ' · vs ' + sd.opp, label: sd.res === 'win' ? 'Victoire ' + (pt.margin || '') : sd.res === 'loss' ? 'Défaite ' + (pt.margin || '') : 'Partagé', cls: sd.res });
+          /* En foursome, le partenaire compte autant que l'adversaire. */
+          x.hist.push({ date: ev.date, title: ev.title, tag: (four ? 'Foursome' : 'Simple') + (partner ? ' avec ' + partner : '') + ' · vs ' + sd.opp, label: sd.res === 'win' ? 'Victoire ' + (pt.margin || '') : sd.res === 'loss' ? 'Défaite ' + (pt.margin || '') : 'Partagé', cls: sd.res });
         }));
       });
     }
-    if (isSkills(ev.type)) {
+    if (isSkills(efType(ev))) {
       Object.entries(ev.scores || {}).forEach(([k, v]) => {
         const K2 = S2[k] && S2[k].sk; if (!K2 || !v || typeof v !== 'object') return;
         if (!has(v.a) && !has(v.p)) return;
@@ -565,7 +586,7 @@ function computeStats() {
         S2[k].hist.push({ date: ev.date, title: ev.title, tag: 'Approche et putting', label: t + ' pts (' + a + ' + ' + pp + ')', cls: '' });
       });
     }
-    if (isCourse(ev.type)) {
+    if (isCourse(efType(ev))) {
       const h = holesOf(ev);
       Object.entries(ev.scores || {}).forEach(([k, v]) => {
         if (!has(v) || isNaN(Number(v)) || !S2[k]) return;
@@ -589,7 +610,75 @@ const isStandalone = () => window.matchMedia('(display-mode: standalone)').match
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+let swReg = null;
+if ('serviceWorker' in navigator && location.protocol === 'https:')
+  navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(e => console.warn('SW', e));
+
+/* ---------- notifications push ---------- */
+/* Couche entierement optionnelle : si le navigateur ne sait pas faire, si la
+   permission est refusee ou si rien n'envoie a l'autre bout, l'application se
+   comporte exactement comme sans. Aucune autre fonction n'en depend. */
+const VAPID = 'BOSuk0XrpdopXjKVHCsRFukYmJxucJDlfZH8Bcyy2lsF4b1ezhtH_p4oARtfz0Ysdi-BpMsKItuVAgT0_GwRFaU';
+const pushState = () => {
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return 'unsupported';
+  /* iPhone d'abord : dans un onglet Safari, iOS ne declare meme pas Notification,
+     et dire « ce navigateur ne gere pas » enverrait le joueur dans le mur alors
+     qu'il lui suffit d'installer l'application. */
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (ios && !standalone) return 'ios-browser';
+  if (!('Notification' in window)) return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  if (Notification.permission === 'granted') return hasPushToken() ? 'on' : 'granted';
+  return 'off';
+};
+const hasPushToken = () => !!((S.contacts[me()] || {}).push || {}).token;
+async function pushEnable() {
+  try {
+    if (!(await isSupported())) { toast('Ce navigateur ne gère pas les notifications.'); return; }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Notifications refusées. Tu peux revenir dessus dans les réglages du téléphone.'); return render(); }
+    /* Si le service worker ne s'enregistre pas, « ready » n'aboutit jamais :
+       on borne l'attente plutot que de laisser le bouton sans reponse. */
+    const reg = swReg || await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, ko) => setTimeout(() => ko(new Error('service worker indisponible')), 8000))
+    ]);
+    const token = await getToken(getMessaging(fbApp), { vapidKey: VAPID, serviceWorkerRegistration: reg });
+    if (!token) { toast('Jeton non obtenu. Réessaie dans un instant.'); return; }
+    await setDoc(doc(db, 'teams', S.teamId, 'contacts', me()),
+      { push: { token, at: Date.now(), ua: navigator.userAgent.slice(0, 120) } }, { merge: true });
+    toast('Notifications activées sur cet appareil');
+  } catch (e) { console.warn('push', e); toast('Activation impossible : ' + (e.message || e)); }
+  render();
+}
+async function pushDisable() {
+  try {
+    await setDoc(doc(db, 'teams', S.teamId, 'contacts', me()), { push: deleteField() }, { merge: true });
+    toast('Notifications désactivées sur cet appareil');
+  } catch (e) { console.warn('push', e); toast('Impossible : ' + (e.message || e)); }
+  render();
+}
+function vPush() {
+  const st = pushState();
+  const txt = {
+    unsupported: 'Ce navigateur ne gère pas les notifications.',
+    'ios-browser': 'Sur iPhone, les notifications n’existent que dans l’application installée. Bouton Partager de Safari, puis « Sur l’écran d’accueil » — et rouvre depuis l’icône, pas depuis Safari.',
+    denied: 'Tu as refusé les notifications. Pour revenir dessus : réglages du téléphone, notifications, Interclub.',
+    off: 'Reçois une alerte quand ton capitaine publie un mot ou convoque l’équipe. Rien ne part sans ton accord.',
+    granted: 'Permission accordée, mais cet appareil n’est pas encore enregistré.',
+    on: 'Activées sur cet appareil.'
+  }[st];
+  return `<div class="card" style="gap:8px"><div class="toprow"><div class="t14" style="font-weight:800">Notifications</div>
+  ${st === 'on' ? '<span class="pill yes">Activées</span>' : ''}</div>
+  <div class="small">${esc(txt)}</div>
+  ${isAdmin() && S.team.push !== true ? '<div class="small" style="color:var(--or);font-weight:600">En essai : toi seul vois cette carte. Tu l’ouvriras à l’équipe depuis l’onglet Admin.</div>' : ''}
+  ${st === 'off' || st === 'granted' ? '<button class="btn primary" data-a="pushOn">Activer les notifications</button>' : ''}
+  ${st === 'on' ? '<button class="btn" data-a="pushOff">Désactiver sur cet appareil</button>' : ''}
+  ${st === 'on' && isAdmin() ? `<button class="btn" data-a="copyToken">Copier le jeton de cet appareil</button>
+    <div class="small">Pour tester un envoi depuis la console Firebase.</div>` : ''}</div>`;
+}
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; softRender(); });
 window.addEventListener('appinstalled', () => { installEvt = null; toast('App installée sur ton écran d’accueil'); });
 function vInstall() {
@@ -612,7 +701,7 @@ root.addEventListener('focusout', () => setTimeout(() => { if (S.pending && !isT
 
 function render() {
   const sc = document.getElementById('scroll');
-  const key = [U.tab, U.view, U.sel, U.selPlayer, U.statTab, U.agFilter, S.teamId].join('|');
+  const key = [U.tab, U.view, U.sel, U.selPlayer, U.selTeam, U.statTab, U.mpTab, U.agFilter, S.teamId].join('|');
   const keep = sc && key === lastViewKey ? sc.scrollTop : null;
   root.innerHTML = viewSafe();
   applyDecor();
@@ -625,6 +714,8 @@ function render() {
   const host = sc2 || root.querySelector('.auth');
   if (host) host.insertAdjacentHTML('beforeend', LEGAL);
   if (sc2 && keep !== null) sc2.scrollTop = keep;
+  /* Le DOM vient d'etre reconstruit : la recherche en cours doit etre reappliquee. */
+  if (U.tab === 'squad') sqFilter();
   if (U.todayScroll && U.tab === 'agenda' && U.view === 'list') {
     const mark = document.getElementById('today-mark');
     if (sc2 && mark) { sc2.scrollTop = mark.offsetTop - sc2.offsetTop - 4; U.todayScroll = false; }
@@ -667,11 +758,12 @@ function view() {
   if (!S.user) return vAuth();
   let body = '';
   if (!S.teams.length && !isAdmin()) body = vNoTeam();
-  else if (U.tab === 'admin') body = vAdmin();
+  else if (U.tab === 'admin') body = U.view === 'adminTeam' ? vAdminTeam() : vAdmin();
   else if (!S.team) body = `<div class="top"><h1>Interclub</h1><div class="small">${S.teams.length ? 'Chargement de l’équipe…' : 'Aucune équipe. Crée-en une dans l’onglet Admin.'}</div></div>`;
   else if (U.view === 'detail' && getEv(U.sel)) body = vDetail(getEv(U.sel));
   else if (U.view === 'results' && getEv(U.sel)) body = vResults(getEv(U.sel));
   else if (U.view === 'flights' && getEv(U.sel)) body = vFlights(getEv(U.sel));
+  else if (U.view === 'pools' && getEv(U.sel)) body = vPools(getEv(U.sel));
   else if (U.view === 'add') body = vAdd();
   else if (U.view === 'player' && U.selPlayer) body = vFiche(U.selPlayer, true);
   else if (U.view === 'matches' && U.selPlayer) body = vMatches(U.selPlayer);
@@ -919,7 +1011,7 @@ function vHeader(title, plusAction, plusLabel) {
 const msgKey = id => 'ic_msg_' + id;
 const msgWhen = at => {
   const d = new Date(Number(at) || 0); if (!at) return '';
-  return 'Publié le ' + d.getDate() + ' ' + MOIS[d.getMonth()] + ' à ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  return 'Publié le ' + d.getDate() + ' ' + MOIS[d.getMonth()].toLowerCase() + ' à ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 };
 const msgUnread = e => {
   const m = e && e.msg;
@@ -959,7 +1051,6 @@ function vNav() {
 }
 
 /* Statut suivant dans le cycle A repondre -> Present -> Absent. */
-const nextR = v => v === 'none' ? 'yes' : v === 'yes' ? 'no' : 'none';
 /* Changer le statut de quelqu'un d'autre demande confirmation : sur une
    longue liste qu'on fait defiler au doigt, un appui involontaire passe
    inapercu. Sa propre ligne reste directe. */
@@ -1170,6 +1261,28 @@ function vCalls() {
 const joinFr = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' et ' + a[a.length - 1];
 
 /* ---------- detail ---------- */
+/* ---------- verrouillage des desistements ---------- */
+/* Le capitaine fixe un delai par evenement. Passe ce delai, un joueur
+   inscrit ne peut plus se retirer lui-meme ; s'ajouter reste permis, et le
+   capitaine garde la main sur tout le monde. */
+const LOCKS = [[0, 'Jamais : chacun se retire librement'], [24, '24 heures avant'], [48, '48 heures avant'], [72, '72 heures avant']];
+const lockH = ev => Number(ev && ev.lock) > 0 ? Number(ev.lock) : 0;
+function lockStart(ev) {            // instant a partir duquel le retrait est ferme
+  const h = lockH(ev); if (!h || !ev.date) return null;
+  const d = new Date(ev.date + 'T' + (/^\d{2}:\d{2}$/.test(ev.time || '') ? ev.time : '00:00'));
+  return isNaN(d) ? null : d.getTime() - h * 3600000;
+}
+const lockOn = ev => { const t = lockStart(ev); return t !== null && Date.now() >= t; };
+function lockWhen(ev) {
+  const t = lockStart(ev); if (t === null) return '';
+  const d = new Date(t), n = d.getDate();
+  return (n === 1 ? '1er' : n) + ' ' + MOIS[d.getMonth()].toLowerCase() + ' à ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+const lockText = ev => lockOn(ev) ? 'Désistements fermés depuis le ' + lockWhen(ev) : '';
+/* Noms des capitaines, pour dire au joueur a qui s'adresser. */
+const capList = () => { const n = allCaps().filter(k => k !== me()).map(nameOf);
+  return n.length < 2 ? (n[0] || '') : n.slice(0, -1).join(', ') + ' ou ' + n[n.length - 1]; };
+
 /* ---------- departs (flys) ---------- */
 /* Un depart = une heure et 2 a 4 joueurs. L'ORDRE des joueurs porte les
    appariements, ce qui evite de stocker les matchs separement :
@@ -1180,6 +1293,9 @@ const joinFr = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' 
    Le capitaine reordonne les joueurs pour changer qui affronte qui. */
 const FL_GAP = 10;
 const flHas = t => t === 'matchplay' || t === 'redtide';
+/* Qui compose les departs : le capitaine, et sur un appel a tous celui qui a
+   lance l'evenement — sinon personne ne les composerait jamais. */
+const flBoss = ev => capView() || !!(ev && ev.free && ev.org === me());
 const flOf = ev => Array.isArray(ev.flights) ? ev.flights : [];
 const flPlaced = ev => flOf(ev).reduce((a, f) => a.concat(f.p || []), []);
 const flMine = ev => flOf(ev).findIndex(f => (f.p || []).includes(me()));
@@ -1195,6 +1311,50 @@ function flMatches(f) {
   return [];
 }
 const flVs = m => m.a.map(nameOf).join(' & ') + ' contre ' + m.b.map(nameOf).join(' & ');
+/* Les departs produisent les parties, qui restent le seul endroit ou vivent
+   les resultats et d'ou les statistiques sont calculees. Un resultat deja
+   saisi pour la meme paire est conserve, meme si les cotes ont ete inverses. */
+const sameSide = (x, y) => Array.isArray(x) && Array.isArray(y) && x.length === y.length && x.every(k => y.includes(k));
+const invOut = o => o === 'win' ? 'loss' : o === 'loss' ? 'win' : o;
+function flFind(ev, m) {
+  const P = ev.parties || [];
+  for (let i = 0; i < P.length; i++) if (sameSide(P[i].a, m.a) && sameSide(P[i].b, m.b)) return i;
+  for (let i = 0; i < P.length; i++) if (sameSide(P[i].a, m.b) && sameSide(P[i].b, m.a)) return i;
+  return -1;
+}
+/* Noyau commun aux departs et aux poules : on regenere les parties depuis une
+   liste d'appariements en conservant les resultats deja saisis, et on retire
+   celles, marquees du meme signe, qui ne correspondent plus a rien. */
+function syncParties(ev, pairs, mark) {
+  const old = (ev.parties || []).slice(), taken = [], out = [];
+  (pairs || []).forEach(m => {
+    let p = null;
+    for (let i = 0; i < old.length && !p; i++) {
+      if (taken.includes(i)) continue;
+      const o = old[i], same = sameSide(o.a, m.a) && sameSide(o.b, m.b), flip = sameSide(o.a, m.b) && sameSide(o.b, m.a);
+      if (!same && !flip) continue;
+      taken.push(i); p = { a: m.a.slice(), b: m.b.slice(), four: !!m.four }; p[mark] = 1;
+      if (o.outcome) { p.outcome = flip ? invOut(o.outcome) : o.outcome; p.margin = o.margin || ''; }
+    }
+    if (!p) { p = { a: m.a.slice(), b: m.b.slice(), four: !!m.four }; p[mark] = 1; }
+    out.push(p);
+  });
+  old.forEach((o, i) => { if (!taken.includes(i) && !o[mark]) out.push(o); });
+  return out;
+}
+function flSync(ev, flights) {
+  const pairs = [];
+  (flights || []).forEach(f => {
+    const four = ((f.p || []).length === 4 && !!f.f);
+    flMatches(f).forEach(m => pairs.push({ a: m.a, b: m.b, four }));
+  });
+  return syncParties(ev, pairs, 'fl');
+}
+const flSame = (A, B) => A.length === B.length && A.every((p, i) =>
+  sameSide(p.a, B[i].a) && sameSide(p.b, B[i].b) && !!p.four === !!B[i].four);
+const flOutText = p => !p || !p.outcome ? 'Résultat à saisir'
+  : p.outcome === 'half' ? 'Partagé (AS)'
+  : (p.outcome === 'win' ? names(p.a) : names(p.b)) + ' gagne' + (p.margin ? ' · ' + p.margin : '');
 const flFormat = f => { const n = ((f && f.p) || []).length;
   return n === 4 && f.f ? 'Foursome' : n === 3 ? '3 matchs croisés' : n === 4 ? '2 simples' : n === 2 ? 'Simple' : 'Incomplet'; };
 /* Heures recalculees depuis l'heure de l'evenement, par pas de gap. */
@@ -1202,16 +1362,143 @@ function flRetime(ev, list) {
   const base = hmToMin(ev.time), g = flGap(ev);
   return list.map((f, i) => Object.assign({}, f, { t: base === null ? (f.t || '') : minToHm(base + i * g) }));
 }
+/* ---------- poules ---------- */
+const plHas = t => t === 'poules';
+const plOf = ev => Array.isArray(ev.pools) ? ev.pools : [];
+const PL_NAMES = 'ABCDEFGH';
+const plName = i => PL_NAMES[i] || String(i + 1);
+/* Dans une poule, tout le monde rencontre tout le monde. */
+function plMatches(g) {
+  const p = (g && g.p) || [], out = [];
+  for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) out.push({ a: [p[i]], b: [p[j]] });
+  return out;
+}
+function plSync(ev, pools) {
+  const pairs = [];
+  (pools || []).forEach(g => plMatches(g).forEach(m => pairs.push({ a: m.a, b: m.b, four: false })));
+  return syncParties(ev, pairs, 'pl');
+}
+const plPlaced = ev => plOf(ev).reduce((a, g) => a.concat(g.p || []), []);
+const plMine = ev => plOf(ev).findIndex(g => (g.p || []).includes(me()));
+/* « 3&2 » vaut 3 up, « 1 up » vaut 1. */
+const upOf = m => { const n = parseInt(String(m || ''), 10); return isNaN(n) ? 0 : n; };
+/* Classement d'une poule : les points d'abord, puis le cumul des up gagnes
+   moins les up concedes, comme demande par le capitaine. */
+function plRank(ev, g) {
+  const row = {}, order = (g && g.p) || [];
+  order.forEach(k => row[k] = { k, pts: 0, up: 0, j: 0 });
+  (ev.parties || []).forEach(p => {
+    if (!p.pl || !p.outcome) return;
+    const A = (p.a || [])[0], B = (p.b || [])[0];
+    if (!row[A] || !row[B]) return;
+    row[A].j++; row[B].j++;
+    const u = upOf(p.margin);
+    if (p.outcome === 'win') { row[A].pts += 1; row[A].up += u; row[B].up -= u; }
+    else if (p.outcome === 'loss') { row[B].pts += 1; row[B].up += u; row[A].up -= u; }
+    else { row[A].pts += 0.5; row[B].pts += 0.5; }
+  });
+  return order.map(k => row[k]).sort((x, y) => y.pts - x.pts || y.up - x.up
+    || nameOf(x.k).localeCompare(nameOf(y.k), 'fr'));
+}
+const plPts = n => (Math.round(n * 2) / 2).toString().replace('.5', '½').replace(/^0½$/, '½');
+function plTile(ev) {
+  const G = plOf(ev), mine = plMine(ev);
+  const sub = !G.length ? (flBoss(ev) ? 'À composer' : 'Pas encore formées')
+    : mine >= 0 ? 'Ta poule · ' + plName(mine)
+    : G.length + ' poule' + (G.length > 1 ? 's' : '');
+  return `<button class="ev" data-a="openPools" style="padding:12px 14px;border-radius:18px;border:2px solid var(--g);flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;text-align:left">
+    <span class="t14" style="font-weight:800;line-height:1.25">Poules, classements et matchs</span>
+    <span class="small" style="font-weight:700">${esc(sub)}</span>
+    <span class="small">Cliquer pour voir les poules</span></button>`;
+}
+function vPools(ev) {
+  const boss = flBoss(ev), mk = me(), G = plOf(ev);
+  const pool = (ev.free ? (ev.invited || []) : (S.team.memberKeys || []))
+    .filter(k => (ev.r || {})[k] === 'yes');
+  const placed = plPlaced(ev), libres = pool.filter(k => !placed.includes(k));
+  const sel = U.plNew || [];
+  let html = `<div class="top"><div><button class="back" data-a="backDetail">${ICON.back}${esc(ev.title)}</button></div></div>
+  <div class="scroll" id="scroll" style="gap:14px">
+  <div style="display:flex;flex-direction:column;gap:4px">
+    <h2>Poules</h2>
+    <div class="sub" style="font-weight:500">${longDate(ev.date)}</div>
+    <div class="small">${pool.length} présent${pool.length > 1 ? 's' : ''} · ${placed.length} placé${placed.length > 1 ? 's' : ''} · ${libres.length} à placer</div>
+  </div>`;
+
+  if (!G.length) html += `<div class="card small">${boss
+    ? 'Aucune poule pour l’instant. Compose-les ci-dessous : 3 à 5 joueurs par poule, chacun rencontre tous les autres.'
+    : 'Les poules ne sont pas encore formées. Ton capitaine les publiera ici.'}</div>`;
+
+  G.forEach((g, i) => {
+    const R = plRank(ev, g), ms = plMatches(g);
+    html += `<div class="card"><div class="toprow"><div class="t14" style="font-weight:800">Poule ${esc(plName(i))}</div>
+      <span class="small">${(g.p || []).length} joueurs · ${ms.length} matchs</span></div>
+    <div class="toprow small" style="padding:0 4px;font-weight:700"><span>Classement</span><span>J · Pts · Up</span></div>
+    <div class="list">${R.map((r, pos) => `<div class="li"${pos < 2 ? ' style="background:var(--gl)"' : ''}>
+      <div class="av">${pos + 1}</div>
+      <div class="grow t14" style="font-weight:600">${esc(nameOf(r.k))}${r.k === mk ? ' (toi)' : ''}</div>
+      <span class="small" style="font-weight:700">${r.j} · ${plPts(r.pts)} · ${r.up > 0 ? '+' : ''}${r.up}</span></div>`).join('')}</div>
+    <div class="small">Les deux premiers iront au tableau principal, les autres à la consolante.</div>
+    <div class="list">${ms.map(m => {
+      const pi = flFind(ev, m), pt = pi >= 0 ? ev.parties[pi] : null;
+      const peut = boss || m.a.concat(m.b).includes(mk);
+      return `<div class="li"><div class="grow t14">${esc(nameOf(m.a[0]))} <span class="small">contre</span> ${esc(nameOf(m.b[0]))}
+        ${pt && pt.outcome ? `<span class="small" style="font-weight:700">${esc(flOutText(pt))}</span>` : ''}</div>
+        ${peut && pi >= 0 ? `<button class="pill click" data-a="flScore" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`;
+    }).join('')}</div>
+    ${boss ? `<button class="btn danger" data-a="plDel" data-v="${i}">Supprimer la poule ${esc(plName(i))}</button>` : ''}</div>`;
+  });
+
+  if (boss) {
+    html += `<div class="card"><div class="t14" style="font-weight:800">Ajouter une poule</div>
+    <div class="small">Touche de 3 à 5 joueurs. Chacun rencontrera tous les autres de sa poule.</div>
+    <div class="list">${libres.length ? libres.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'fr')).map(k => {
+      const n = sel.indexOf(k);
+      return `<button class="li click" data-a="plPick" data-v="${esc(k)}"${n >= 0 ? ' style="background:var(--gl)"' : ''}>
+        <div class="av">${esc(initials(nameOf(k)))}</div>
+        <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(k))}</div>
+        <span class="pill${n >= 0 ? ' yes' : ''}">${n >= 0 ? n + 1 : '+'}</span></button>`;
+    }).join('') : '<div class="li small">Tous les présents sont placés.</div>'}</div>
+    ${sel.length ? `<div class="small">${sel.length} sélectionné${sel.length > 1 ? 's' : ''} · ${sel.length * (sel.length - 1) / 2} match${sel.length > 2 ? 's' : ''}</div>` : ''}
+    ${U.plErr ? `<div class="err">${esc(U.plErr)}</div>` : ''}
+    <div class="flex"><button class="btn" data-a="plClear">Vider</button>
+      <button class="btn primary" data-a="plSave">Créer la poule</button></div></div>`;
+  }
+  return html + '</div>';
+}
 function flTile(ev) {
   const F = flOf(ev), mine = flMine(ev);
-  const sub = !F.length ? (capView() ? 'À composer' : 'Pas encore composés')
+  const sub = !F.length ? (flBoss(ev) ? 'À composer' : 'Pas encore composés')
     : mine >= 0 ? 'Ton départ · ' + (F[mine].t || 'heure à fixer')
     : F.length + ' départ' + (F.length > 1 ? 's' : '');
-  return `<button class="ev" data-a="openFlights" style="padding:12px 14px;border-radius:18px;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px">
-    <span class="t15" style="font-weight:800">Départs</span><span class="small">${esc(sub)}</span></button>`;
+  return `<button class="ev" data-a="openFlights" style="padding:12px 14px;border-radius:18px;border:2px solid var(--g);flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;text-align:left">
+    <span class="t14" style="font-weight:800;line-height:1.25">Ordre des départs et détail des match play</span>
+    <span class="small" style="font-weight:700">${esc(sub)}</span>
+    <span class="small">Cliquer pour voir les départs</span></button>`;
+}
+/* Remplacer un joueur d'un depart deja compose, sans le defaire. Le joueur
+   choisi peut etre libre ou deja place : dans ce second cas, les deux
+   echangent leur place, sinon un remplacement serait impossible des que tous
+   les presents sont places. */
+function flReplBox(ev, f, j) {
+  const out = (f.p || [])[j], placed = flPlaced(ev);
+  const pool = ev.free ? (ev.invited || []) : (S.team.memberKeys || []);
+  /* Les joueurs libres d'abord : c'est le cas courant, et la liste des places
+     est longue des que tout le monde a son depart. */
+  const cands = pool.filter(k => (ev.r || {})[k] === 'yes' && k !== out)
+    .sort((a, b) => (placed.includes(a) - placed.includes(b))
+      || nameOf(a).localeCompare(nameOf(b), 'fr'));
+  return `<div class="panel" style="gap:8px"><div class="t14" style="font-weight:800">Remplacer ${esc(nameOf(out))}</div>
+  ${cands.length ? `<div class="small">Un joueur déjà placé échange sa place avec ${esc(nameOf(out))}.</div>
+    <div class="list">${cands.map(k => `<button class="li click" data-a="flRepl" data-v="${esc(k)}">
+      <div class="av">${esc(initials(nameOf(k)))}</div>
+      <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(k))}</div>
+      <span class="pill ${placed.includes(k) ? '' : 'yes'}">${placed.includes(k) ? 'placé' : 'libre'}</span></button>`).join('')}</div>`
+    : '<div class="small">Aucun autre joueur présent à proposer.</div>'}
+  <button class="btn" data-a="flReplCancel">Annuler</button></div>`;
 }
 function vFlights(ev) {
-  const cap = capView(), mk = me(), F = flOf(ev);
+  const cap = flBoss(ev), mk = me(), F = flOf(ev);
   const pool = ev.free ? (ev.invited || []) : (S.team.memberKeys || []);
   const present = pool.filter(k => (ev.r || {})[k] === 'yes');
   const placed = flPlaced(ev);
@@ -1235,8 +1522,18 @@ function vFlights(ev) {
     <div class="list">${(f.p || []).map((k, j) => `<div class="li"><div class="av">${esc(initials(nameOf(k)))}</div>
       <div class="grow t14" style="font-weight:600">${esc(nameOf(k))}${k === mk ? ' (toi)' : ''}</div>
       ${cap ? `<button class="pill click" data-a="flUp" data-v="${i}:${j}" ${j === 0 ? 'disabled style="opacity:.35"' : ''} aria-label="Monter">↑</button>
-        <button class="pill click" data-a="flDown" data-v="${i}:${j}" ${j === (f.p || []).length - 1 ? 'disabled style="opacity:.35"' : ''} style="margin-left:4px" aria-label="Descendre">↓</button>` : ''}</div>`).join('')}</div>
-    ${ms.length ? `<div style="display:flex;flex-direction:column;gap:2px">${ms.map(m => `<div class="t14" style="font-weight:600">${esc(flVs(m))}</div>`).join('')}</div>`
+        <button class="pill click" data-a="flDown" data-v="${i}:${j}" ${j === (f.p || []).length - 1 ? 'disabled style="opacity:.35"' : ''} style="margin-left:4px" aria-label="Descendre">↓</button>
+        <button class="pill click" data-a="flReplOpen" data-v="${i}:${j}" style="margin-left:4px" aria-label="Remplacer ${esc(nameOf(k))}">⇄</button>` : ''}</div>`).join('')}</div>
+    ${cap && U.flRepl && Number(String(U.flRepl).split(':')[0]) === i ? flReplBox(ev, f, Number(String(U.flRepl).split(':')[1])) : ''}
+    ${ms.length ? `<div style="display:flex;flex-direction:column;gap:8px">${ms.map(m => {
+      const pi = flFind(ev, m), pt = pi >= 0 ? (ev.parties || [])[pi] : null;
+      const cls = !pt || !pt.outcome ? 'none' : pt.outcome === 'win' ? 'win' : pt.outcome === 'loss' ? 'loss' : '';
+      const canRes = cap || m.a.concat(m.b).includes(mk);
+      return `<div style="display:flex;flex-direction:column;gap:4px">
+        <div class="t14" style="font-weight:600">${esc(flVs(m))}</div>
+        <div class="toprow" style="flex-wrap:wrap;gap:6px"><span class="pill ${cls}" style="max-width:100%">${esc(flOutText(pt))}</span>
+        ${canRes && pi >= 0 ? `<button class="edit" style="margin-left:auto" data-a="flScore" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div></div>`;
+    }).join('')}</div>`
       : '<div class="small" style="color:var(--red)">Il faut 2, 3 ou 4 joueurs.</div>'}
     ${cap ? `<div class="flex">${(f.p || []).length === 4 ? `<button class="btn" data-a="flFour" data-v="${i}">${f.f ? 'Passer en 2 simples' : 'Passer en foursome'}</button>` : ''}
       <button class="btn danger" data-a="flDel" data-v="${i}">Supprimer</button></div>` : ''}</div>`;
@@ -1288,13 +1585,38 @@ function vParticipation(ev, my) {
   else if (other) { info = `<div class="small">Tu es inscrit au créneau du <b>${esc(slotLabel(other))}</b>. Un seul créneau possible.</div>`; yesBtn = full ? `<button class="btn" disabled style="opacity:.5">Complet</button>` : `<button class="btn" data-a="switchSlot" data-v="${esc(other.id)}">Prendre ce créneau</button>`; }
   else if (full) { info = '<div class="small">Le nombre maximum de joueurs est atteint.</div>'; yesBtn = `<button class="btn" disabled style="opacity:.5">Complet</button>`; }
   else yesBtn = `<button class="btn" data-a="setMine" data-v="yes">Présent</button>`;
+  /* Inscriptions fermees par le capitaine : on ne s'ajoute plus. Celui qui
+     est deja inscrit garde son bouton, il n'a rien a faire. */
+  const shut = !capView() && ev.closed && my !== 'yes';
+  if (shut) {
+    info += `<div class="small"><b>Inscriptions fermées.</b> ${capList() ? 'Préviens ' + esc(capList()) : 'Préviens ton capitaine'} si tu veux encore en être. Tu peux toujours te déclarer absent.</div>`;
+    /* Volontairement cliquable, et non desactive : un bouton desactive
+       avale le clic sans rien dire. Ici le clic declenche le message. */
+    yesBtn = `<button class="btn" style="opacity:.5" data-a="setMine" data-v="yes">Présent</button>`;
+  } else if (capView() && ev.closed) {
+    info += `<div class="small"><b>Inscriptions fermées.</b> Les joueurs ne peuvent plus s’ajouter ; toi, si.</div>`;
+  }
   const left = ev.max ? ev.max - yesCount(ev) : null;
-  const noBtn = `<button class="btn ${my === 'no' ? 'selno' : ''}" data-a="setMine" data-v="no">Absent</button>`;
+  /* Desistement verrouille : le bouton Absent est neutralise et remplace par
+     la marche a suivre. Le capitaine, lui, continue de corriger. */
+  const locked = my === 'yes' && !capView() && lockOn(ev);
+  /* Avant l'echeance, on annonce la date limite plutot que de la laisser
+     decouvrir au moment ou le bouton ne repond plus. */
+  if (lockH(ev) && !lockOn(ev) && my === 'yes')
+    info += `<div class="small">Tu peux encore te retirer jusqu’au <b>${esc(lockWhen(ev))}</b>. Ensuite il faudra prévenir ton capitaine.</div>`;
+  if (locked) info += `<div class="panel" style="gap:8px;border-color:var(--or)">
+    <div class="t14" style="font-weight:800">Tu ne peux plus te retirer</div>
+    <div class="small">${esc(lockText(ev))}. ${capList() ? 'Préviens ' + esc(capList()) + ' : ' : 'Préviens ton capitaine : '}lui seul peut encore te sortir de la liste.</div>
+    <button class="btn" data-a="tellCap">Prévenir le capitaine</button></div>`;
+  const noBtn = locked
+    ? `<button class="btn" style="opacity:.5" data-a="setMine" data-v="no">Absent</button>`
+    : `<button class="btn ${my === 'no' ? 'selno' : ''}" data-a="setMine" data-v="no">Absent</button>`;
   /* Match play : les boutons passent sur une demi-largeur, l'autre moitie
      ouvre l'ecran des departs. */
-  const body = flHas(ev.type)
+  const tuile = plHas(efType(ev)) ? plTile(ev) : flHas(efType(ev)) ? flTile(ev) : '';
+  const body = tuile
     ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:stretch">
-        <div style="display:flex;flex-direction:column;gap:8px">${yesBtn}${noBtn}</div>${flTile(ev)}</div>`
+        <div style="display:flex;flex-direction:column;gap:8px">${yesBtn}${noBtn}</div>${tuile}</div>`
     : `<div class="flex">${yesBtn}${noBtn}</div>`;
   return `<div class="card"><div class="toprow"><div class="t14">Ta participation</div>${ev.max ? `<span class="pill ${full ? 'no' : 'yes'}">${full ? 'Complet' : left + ' place' + (left > 1 ? 's' : '') + ' libre' + (left > 1 ? 's' : '')} · ${yesCount(ev)} / ${ev.max}</span>` : ''}</div>
   ${info}${body}</div>`;
@@ -1327,13 +1649,13 @@ function vDetail(ev) {
      d'ecrire que r, scores, extra et parties. */
   const canCancel = cap && !ev.free;
   let resSummary = '';
-  if (isMPt(ev.type)) {
+  if (isMPt(efType(ev))) {
     const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []);
     resSummary = P.length ? P.filter(p => p.outcome).length + ' / ' + P.length + ' parties saisies' : 'Aucune partie';
-  } else if (isCourse(ev.type)) {
+  } else if (isCourse(efType(ev))) {
     const ys = pool.filter(k => r[k] === 'yes');
     resSummary = ys.length ? ys.filter(k => has((ev.scores || {})[k])).length + ' / ' + ys.length + ' scores saisis' : 'Aucun joueur confirmé';
-  } else if (isSkills(ev.type)) {
+  } else if (isSkills(efType(ev))) {
     const ys = pool.filter(k => r[k] === 'yes'), sc = ev.scores || {};
     const done = ys.filter(k => { const v = sc[k] || {}; return has(v.a) || has(v.p); }).length;
     resSummary = ys.length ? done + ' / ' + ys.length + ' totaux saisis' : 'Aucun joueur confirmé';
@@ -1345,6 +1667,10 @@ function vDetail(ev) {
     <h2${ev.cancel ? ' class="strike"' : ''}>${ev.open && !ev.cancel ? CALLMK + ' ' : ''}${ev.imp && !ev.cancel ? STAR + ' ' : ''}${esc(ev.title)}</h2>
     <div class="sub" style="font-weight:500">${longDate(ev.date)}${ev.time ? ' · ' + esc(timeText(ev)) : ''}</div>
     ${ev.place ? `<div class="sub" style="font-weight:500">${esc(ev.place)}</div>` : ''}
+    ${lockH(ev) && !ev.cancel ? `<div class="small" style="font-weight:600;color:${lockOn(ev) ? 'var(--or)' : 'inherit'}">${lockOn(ev)
+      ? 'Désistements fermés depuis le ' + esc(lockWhen(ev))
+      : 'Désistements possibles jusqu’au ' + esc(lockWhen(ev)) + ' · ' + lockH(ev) + ' h avant'}</div>` : ''}
+    ${ev.closed && !ev.cancel ? `<div class="small" style="font-weight:600;color:var(--or)">Inscriptions fermées</div>` : ''}
     ${ev.free ? `<div style="font-size:13px;font-weight:700;color:var(--or)">${ev.open ? 'Appel à tous' : 'Partie libre'} · organisé${ev.open ? '' : 'e'} par ${esc(nameOf(ev.org))}</div>` : ''}
     ${ev.open && ev.org === mk ? '<div class="small">Les joueurs intéressés répondent « Présent ». Compose ensuite les parties dans Résultats.</div>' : ''}
     ${ev.notes ? `<div class="small">${esc(ev.notes)}</div>` : ''}
@@ -1362,18 +1688,23 @@ function vDetail(ev) {
   ${ev.free && ev.sideA ? `<div class="card vs"><div class="t14 center">${ev.sideA.map(k => esc(nameOf(k))).join('<br>')}</div><div class="small" style="font-weight:800">VS</div><div class="t14 center">${ev.sideB.map(k => esc(nameOf(k))).join('<br>')}</div></div>` : ''}
   ${concerned && !ev.cancel ? vParticipation(ev, my) : ''}
   ${ev.group && !ev.cancel ? vSlots(ev) : ''}
-  ${(isGolf(ev.type) || isSkills(ev.type)) && !ev.cancel ? `<button class="ev" data-a="openResults" style="padding:14px 16px;border-radius:18px">
+  ${(isGolf(efType(ev)) || isSkills(efType(ev))) && !ev.cancel ? `<button class="ev" data-a="openResults" style="padding:14px 16px;border-radius:18px">
     <span style="width:40px;height:40px;flex-shrink:0;border-radius:12px;background:var(--gl);color:var(--gd);display:flex;align-items:center;justify-content:center">${ICON.trophy}</span>
     <span class="grow"><span class="t15" style="font-weight:800">Résultats</span><span class="small">${esc(resSummary)}</span></span>${ICON.chev}</button>` : ''}
   <div style="display:flex;flex-direction:column;gap:10px">
     <div class="toprow"><div style="font-size:16px;font-weight:800">Réponses</div><div class="small">${yes}${ev.max ? ' / ' + ev.max : ''} présents · ${no} absents · ${pool.length - yes - no} sans réponse</div></div>
-    ${canSet ? `<div class="small">Capitaine : touche le statut d’un joueur pour le changer (À répondre → Présent → Absent). Un deuxième appui confirme.</div>` : ''}
+    ${canSet ? `<div class="small">Capitaine : touche le statut d’un joueur, puis choisis présent, absent ou à répondre.</div>` : ''}
     <div class="list">${rows.map(x => {
-      const ask = U.askCycle === x.k, nxt = nextR(x.v);
-      return `<div class="li" style="${ask ? 'background:var(--gl)' : ''}"><div class="av">${esc(initials(nameOf(x.k)))}</div><div class="grow t14" style="font-weight:600">${esc(nameOf(x.k))}${x.k === mk ? ' (toi)' : ''}${ask ? `<span class="small" style="font-weight:600">Le marquer <b>${ST[nxt].toLowerCase()}</b> ?</span>` : ''}</div>
+      const ask = U.askCycle === x.k;
+      /* Choix direct plutot qu'un cycle : marquer un joueur absent demandait
+         deux allers-retours et personne ne devinait qu'il fallait toucher
+         deux fois. Le premier appui ne change rien, il ouvre le choix. */
+      return `<div class="li" style="${ask ? 'background:var(--gl);flex-wrap:wrap' : ''}"><div class="av">${esc(initials(nameOf(x.k)))}</div><div class="grow t14" style="font-weight:600">${esc(nameOf(x.k))}${x.k === mk ? ' (toi)' : ''}</div>
       ${!canSet ? `<span class="pill ${x.v}">${ST[x.v]}</span>`
-        : ask ? `<button class="pill click" data-a="askCycle" data-v="">Non</button><button class="pill ${nxt} click" data-a="cycle" data-v="${esc(x.k)}" style="margin-left:4px">Oui</button>`
-        : `<button class="pill ${x.v} click" data-a="${needAsk(ev, x.k) ? 'askCycle' : 'cycle'}" data-v="${esc(x.k)}" aria-label="Changer la présence de ${esc(nameOf(x.k))}">${ST[x.v]}</button>`}</div>`;
+        : ask ? `<button class="pill click" data-a="askCycle" data-v="" aria-label="Fermer">Fermer</button>`
+        : `<button class="pill ${x.v} click" data-a="${needAsk(ev, x.k) ? 'askCycle' : 'cycle'}" data-v="${esc(x.k)}" aria-label="Changer la présence de ${esc(nameOf(x.k))}">${ST[x.v]}</button>`}
+      ${ask ? `<div class="flex" style="width:100%;gap:6px;margin-top:8px">${['yes', 'no', 'none'].map(s =>
+        `<button class="btn ${x.v === s ? 'sel' : ''}" style="padding:0 8px" data-a="setR" data-v="${esc(x.k)}|${s}">${ST[s]}</button>`).join('')}</div>` : ''}</div>`;
     }).join('') || '<div class="li small">Aucun joueur.</div>'}</div>
   </div>
   ${!ev.cancel && U.justCreated ? `<div class="newbox"><div class="t14" style="font-weight:800">${ev.open ? 'Appel lancé' : 'Événement créé'}</div>
@@ -1398,6 +1729,7 @@ function vDetail(ev) {
         ${gs.map(x => `<a class="btn" style="display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:14px" href="${esc(waHref(x.phone) + '?text=' + encodeURIComponent(txt))}" target="_blank" rel="noopener">${esc(x.name)} — parent de ${esc(x.player)}${x.r === 'yes' ? ' · présent' : x.r === 'no' ? ' · absent' : ' · sans réponse'}</a>`).join('')}
       </div>`;
     })()}</div>` : ''}
+  ${cap && !ev.cancel ? `<button class="btn ${ev.closed ? 'sel' : ''}" data-a="toggleClosed">${ev.closed ? 'Rouvrir les inscriptions' : 'Fermer les inscriptions'}</button>` : ''}
   ${cap && !ev.free && !ev.cancel ? `<button class="btn ${ev.imp ? 'sel' : ''}" data-a="toggleImp">${ev.imp ? 'Retirer le marquage' : 'Marquer comme important'}</button>` : ''}
   ${canCancel ? (ev.cancel ? `<button class="btn" data-a="uncancel">Rétablir l’événement</button>`
     : U.cancelAsk ? `<div class="cxbox"><div class="t14" style="font-weight:800">Annuler cet événement ?</div>
@@ -1432,7 +1764,7 @@ function vResults(ev) {
   let html = `<div class="top"><div><button class="back" data-a="backDetail">${ICON.back}Événement</button></div>
   <div style="display:flex;flex-direction:column;gap:4px"><h2>Résultats</h2><div class="t14">${esc(ev.title)}</div><div class="small">${esc(typeText(ev))} · ${longDate(ev.date)}</div></div></div>
   <div class="scroll" id="scroll" style="gap:14px">`;
-  if (isMPt(ev.type)) {
+  if (isMPt(efType(ev))) {
     const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []);
     const inParty = pt => [...(pt.a || []), ...(Array.isArray(pt.b) ? pt.b : [])].includes(mk);
     const canRes = ev.free ? (ev.invited || []).includes(mk) : cap;
@@ -1449,7 +1781,7 @@ function vResults(ev) {
         ${cap ? `<button class="mini" data-a="move" data-v="${i}:-1" aria-label="Monter">${ICON.up}</button><button class="mini" data-a="move" data-v="${i}:1" aria-label="Descendre">${ICON.down}</button>` : ''}</div>` : ''}
       <div class="vs"><div class="t14" style="font-size:13px">${esc(aT)}</div><div class="small" style="font-weight:800">VS</div><div class="t14" style="font-size:13px;text-align:right">${esc(bT)}</div></div>
       <div class="toprow" style="flex-wrap:wrap"><span class="pill ${cls}" style="max-width:100%">${esc(txt)}</span>
-      ${canRes || inParty(pt) ? `<span style="display:flex;gap:6px;margin-left:auto">${cap && !ev.free ? `<button class="edit" style="color:var(--red)" data-a="delParty" data-v="${i}" aria-label="Retirer cette partie">Retirer</button>` : ''}<button class="edit" data-a="editParty" data-v="${i}">${pt.outcome ? 'Modifier' : 'Saisir'}</button></span>` : ''}</div></div>`;
+      ${canRes || inParty(pt) ? `<span style="display:flex;gap:6px;margin-left:auto">${cap && !ev.free && !pt.fl ? `<button class="edit" style="color:var(--red)" data-a="delParty" data-v="${i}" aria-label="Retirer cette partie">Retirer</button>` : ''}<button class="edit" data-a="editParty" data-v="${i}">${pt.outcome ? 'Modifier' : 'Saisir'}</button></span>` : ''}</div></div>`;
     }).join('');
     const ep = has(U.pEdit) && P[U.pEdit] ? P[U.pEdit] : null;
     html += `<div class="toprow"><div style="font-size:16px;font-weight:800">${isIC ? 'Ordre de départ' : 'Parties'}</div>
@@ -1498,7 +1830,7 @@ function vResults(ev) {
       <div class="small">Nombre de trous joués en par et en birdie. Ces chiffres n'entrent pas dans le résultat de la rencontre.</div>`;
     }
   }
-  if (isSkills(ev.type)) {
+  if (isSkills(efType(ev))) {
     const pool = ev.free ? (ev.invited || []) : (S.team.memberKeys || []);
     const ys = pool.filter(k => (ev.r || {})[k] === 'yes');
     const sc = ev.scores || {};
@@ -1518,7 +1850,7 @@ function vResults(ev) {
     }).join('') || '<div class="li small">Aucun joueur n’a confirmé sa participation.</div>'}</div>
     <div class="small">Deux totaux par joueur : approche puis putting. ${cap ? 'Le capitaine saisit tous les totaux ; chaque joueur saisit le sien.' : 'Tu saisis tes totaux ; le classement se met à jour.'} Enregistré dès que tu quittes la case.</div>`;
   }
-  if (isCourse(ev.type)) {
+  if (isCourse(efType(ev))) {
     const pool = ev.free ? (ev.invited || []) : (S.team.memberKeys || []);
     const ys = pool.filter(k => (ev.r || {})[k] === 'yes');
     const sc = ev.scores || {}, ex = ev.extra || {};
@@ -1555,12 +1887,15 @@ function vAdd() {
   const f = U.f;
   const others = members().filter(p => p.k !== me());
   const opts = sel => `<option value="">Choisir…</option>` + others.map(p => `<option value="${esc(p.k)}" ${p.k === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
-  const isMatch = f.type === 'matchplay' || f.type === 'redtide', isIC = isTeamMatch(f.type);
+  const isRW = f.type === 'rwgc', rwMatch = isRW && f.mode === 'match';
+  const isMatch = f.type === 'matchplay' || f.type === 'redtide' || f.type === 'poules' || rwMatch, isIC = isTeamMatch(f.type);
   return `<div class="top"><div class="toprow"><button class="back" style="color:var(--mut)" data-a="backList">Annuler</button><div class="t15" style="font-weight:800">${U.edit ? 'Modifier' : cap ? 'Nouvel événement' : 'Nouvelle partie'}</div><button class="back" data-a="saveEvent">${U.edit ? 'Enregistrer' : 'Créer'}</button></div></div>
   <div class="scroll" id="scroll" style="gap:16px">
   ${U.edit ? `<div class="small">Les réponses des joueurs et les résultats déjà saisis sont conservés.${!cap ? ' Les joueurs de la partie ne sont pas modifiables ici.' : ''}</div>` : ''}
   ${U.dup ? `<div class="small">Copie de « ${esc(U.f.title || typeOf(U.f.type).l)} » : choisis la nouvelle date. Les réponses et les résultats ne sont pas repris.</div>` : ''}
   <label class="f">Type<select class="in" data-f="f.type" data-r="1">${types.map(t => `<option value="${t.v}" ${t.v === f.type ? 'selected' : ''}>${t.l}</option>`).join('')}</select></label>
+  ${isRW ? `<div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)">Comment se joue-t-elle ?<div class="row2"><button class="btn ${!rwMatch ? 'sel' : ''}" data-a="fset" data-v="mode:stroke">Stroke play</button><button class="btn ${rwMatch ? 'sel' : ''}" data-a="fset" data-v="mode:match">Match play</button></div>
+    <div class="small" style="font-weight:500">${rwMatch ? 'Départs, appariements et résultats de match, comptés dans les classements match play.' : 'Chaque joueur saisit son score ; le classement se fait en Stableford.'}</div></div>` : ''}
   ${U.edit && U.editType && f.type !== U.editType ? `<div class="small" style="color:var(--or);font-weight:700">Type changé : ${esc(typeOf(U.editType).l)} → ${esc(typeOf(f.type).l)}.${evHasResults(getEv(U.edit)) ? ' Les résultats déjà saisis seront masqués tant que ce type est actif ; ils réapparaissent si tu reviens en arrière.' : ''}</div>` : ''}
   ${isIC ? `<label class="f">${f.type === 'friendly' ? 'Équipe adverse' : 'Club adverse'}<input class="in" data-f="f.club" value="${esc(f.club)}"></label>
     <div class="row2"><button class="btn ${f.home !== false ? 'sel' : ''}" data-a="fset" data-v="home:1">Domicile</button><button class="btn ${f.home === false ? 'sel' : ''}" data-a="fset" data-v="home:0">Extérieur</button></div>` : ''}
@@ -1591,7 +1926,9 @@ function vAdd() {
     TERRAINS.map(t => `<option value="${esc(t)}" ${f.place === t ? 'selected' : ''}>${esc(t)}</option>`).join('')
   }<option value="" ${TERRAINS.includes(f.place) ? '' : 'selected'}>Autre lieu…</option></select></label>
   ${TERRAINS.includes(f.place) ? '' : `<input class="in" data-f="f.place" value="${esc(f.place)}" placeholder="${isIC ? 'Club ou parcours' : 'Préciser le lieu'}" aria-label="Lieu">`}
-  ${cap ? `<label class="f">Remarque (facultatif)<input class="in" data-f="f.notes" value="${esc(f.notes)}"></label>` : ''}
+  ${cap ? `<label class="f">Remarque (facultatif)<input class="in" data-f="f.notes" value="${esc(f.notes)}"></label>
+  <label class="f">Verrouiller les désistements<select class="in" data-f="f.lock">${LOCKS.map(([v, l]) => `<option value="${v}" ${String(v) === String(f.lock || 0) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <div class="small">Passé ce délai, un joueur inscrit ne peut plus se retirer lui-même : il doit prévenir le capitaine. S’ajouter reste toujours possible.</div>` : ''}
   ${isSkills(f.type) ? `<label class="f">Règles du comptage<textarea class="in" data-f="f.rules" rows="7" style="resize:vertical;font-family:inherit;line-height:1.45">${esc(has(f.rules) ? f.rules : SKILL_RULES)}</textarea></label>
   <div class="small">Ce texte s’affiche aux joueurs sur la page des résultats. Modifie-le si vos règles diffèrent.</div>` : ''}
   ${U.fErr ? `<div class="err">${esc(U.fErr)}</div>` : ''}
@@ -1601,13 +1938,32 @@ function vAdd() {
 }
 
 /* ---------- squad ---------- */
+/* Recherche : on n'appelle pas render() a chaque frappe, qui reconstruit tout
+   le DOM et ferait perdre le curseur. On masque les lignes sur place. */
+const sqFold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const sqHcp = h => { const n = parseFloat(String(h || '').replace(',', '.')); return isNaN(n) ? Infinity : n; };
+function sqFilter() {
+  const list = document.getElementById('sqList'); if (!list) return;
+  const q = sqFold(U.sqQ).trim();
+  let n = 0;
+  list.querySelectorAll('[data-nom]').forEach(el => {
+    const ok = !q || el.dataset.nom.includes(q);
+    el.hidden = !ok; if (ok) n++;
+  });
+  const vide = document.getElementById('sqVide');
+  if (vide) vide.hidden = n > 0;
+  const cpt = document.getElementById('sqCount');
+  if (cpt) cpt.textContent = q ? '· ' + n + ' affiché' + (n > 1 ? 's' : '') + ' sur ' + list.querySelectorAll('[data-nom]').length : '';
+}
 function vSquad() {
-  const cap = capView(); const St = computeStats(); const M = members();
+  const cap = capView(); const St = computeStats();
+  const M = members();
+  if (U.sqSort === 'hcp') M.sort((a, b) => sqHcp(a.hcp) - sqHcp(b.hcp) || a.name.localeCompare(b.name, 'fr'));
   const nEv = S.events.filter(e => !e.free).length;
   let html = vHeader('Effectif', cap ? 'addMember' : null, 'Ajouter un joueur') + `<div class="scroll" id="scroll">
   <div class="card" style="flex-direction:row;justify-content:space-between;align-items:center;padding:14px 16px">
     <div><div style="font-size:22px;font-weight:800">${M.length} joueurs</div><div class="small">Effectif ouvert, sans limite</div></div>
-    <div style="text-align:right"><div style="font-size:13px;font-weight:800;color:var(--g)">${(S.team.captains || []).length > 1 ? 'Capitaines' : 'Capitaine'}</div><div class="small">${esc((S.team.captains || []).map(nameOf).join(', ') || '—')}</div></div>
+    <div style="text-align:right"><div style="font-size:13px;font-weight:800;color:var(--g)">${allCaps().length > 1 ? 'Capitaines' : 'Capitaine'}</div><div class="small">${esc(allCaps().map(nameOf).join(', ') || '—')}</div></div>
   </div>`;
   if (cap) {
     const pend = S.requests.filter(r => !(S.team.memberKeys || []).includes(r.key));
@@ -1642,6 +1998,14 @@ function vSquad() {
       : (S.contacts[U.mEdit] || {}).hasAccount
         ? '<div class="small" style="border-top:1px solid var(--line);padding-top:10px">Ce joueur a son propre compte (créé avant) : l’app ne connaît pas son mot de passe. S’il l’oublie, demande à l’admin de supprimer son compte dans Firebase, puis fais « Créer son accès ».</div>'
         : `<div style="border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px"><div class="t14" style="font-weight:800">Accès du joueur</div><div class="small">Pas encore de compte. Crée-le, puis envoie-lui ses accès.</div><button class="btn primary" data-a="createAccess" data-v="${esc(U.mEdit)}">Créer son accès</button></div>`) : ''}
+    ${!isNew && !(S.team.captains || []).includes(U.mEdit) && U.mEdit !== me() && !(S.team.members[U.mEdit] || {}).demo ? `
+    <div style="border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+      <div class="t14" style="font-weight:800">Capitaine adjoint</div>
+      <div class="small">${isDeputy(U.mEdit)
+        ? 'Il a les mêmes accès que toi : composer les départs, saisir les résultats, gérer les réponses et l’effectif. Il ne peut pas retirer un capitaine.'
+        : 'Lui donner les mêmes accès qu’à toi, sauf celui de retirer un capitaine.'}</div>
+      <button class="btn ${isDeputy(U.mEdit) ? 'danger' : ''}" data-a="toggleDeputy" data-v="${esc(U.mEdit)}">${isDeputy(U.mEdit) ? 'Retirer le rôle d’adjoint' : 'Nommer capitaine adjoint'}</button>
+    </div>` : ''}
     ${!isNew && !(S.team.captains || []).includes(U.mEdit) ? `<button class="btn danger" data-a="removeMember">Retirer de l’effectif</button>` : ''}
     </div>`;
   }
@@ -1650,15 +2014,22 @@ function vSquad() {
     const miss = M.filter(p => ['none', 'tosend'].includes(accessState(p.k)));
     if (miss.length) html += `<div class="small" style="background:var(--orl);color:var(--or);border-radius:12px;padding:10px 12px;font-weight:600">${miss.length} joueur${miss.length > 1 ? 's' : ''} sans accès envoyé. Touche un joueur marqué « Pas d’accès » ou « À envoyer » pour lui créer et envoyer ses accès.</div>`;
   }
-  html += `<div class="toprow small" style="padding:0 4px;font-weight:700"><span>Joueur</span><span>Présences</span></div>
-  <div class="list">${M.map(p => {
-    const x = St[p.k]; const inner = `<div class="av">${esc(initials(p.name))}</div><div class="grow"><span class="t14">${esc(p.name)}${p.k === me() ? ' (toi)' : ''}</span><span class="small">HCP ${esc(p.hcp || '—')}${(S.team.captains || []).includes(p.k) ? ' · capitaine' : ''}${S.team.members[p.k].demo ? ' · <b style="color:var(--or)">fictif</b>' : ''}${cap && phoneOf(p.k) ? ' · ' + esc(phoneOf(p.k)) : ''}${cap && guardOf(p.k).phone ? ' · parent ' + esc(guardOf(p.k).phone) : ''}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">${cap && accessState(p.k) && accessState(p.k) !== 'sent' ? `<span class="pill ${ACCESS_BADGE[accessState(p.k)][1]}" style="font-size:11px;padding:3px 8px">${ACCESS_BADGE[accessState(p.k)][0]}</span>` : ''}<span class="t14" style="font-size:13px">${x ? x.yes + ' / ' + x.conv : ''}</span></div>`;
-    return cap ? `<button class="li" data-a="editMember" data-v="${esc(p.k)}">${inner}</button>` : `<div class="li">${inner}</div>`;
-  }).join('') || '<div class="li small">Aucun joueur.</div>'}</div>
+  html += `<div class="flex" style="align-items:center;gap:8px">
+    <input class="in" type="search" data-f="sqQ" placeholder="Chercher un joueur" aria-label="Chercher un joueur" value="${esc(U.sqQ || '')}">
+    <button class="btn ${U.sqSort === 'hcp' ? '' : 'sel'}" style="flex:0 0 auto;padding:0 12px" data-a="sqSort" data-v="name">Nom</button>
+    <button class="btn ${U.sqSort === 'hcp' ? 'sel' : ''}" style="flex:0 0 auto;padding:0 12px" data-a="sqSort" data-v="hcp">HCP</button>
+  </div>
+  <div class="toprow small" style="padding:0 4px;font-weight:700"><span>Joueur <span id="sqCount" style="font-weight:600;color:var(--mut)"></span></span><span>Présences</span></div>
+  <div class="list" id="sqList">${M.map(p => {
+    const x = St[p.k]; const inner = `<div class="av">${esc(initials(p.name))}</div><div class="grow"><span class="t14">${esc(p.name)}${p.k === me() ? ' (toi)' : ''}</span><span class="small">HCP ${esc(p.hcp || '—')}${(S.team.captains || []).includes(p.k) ? ' · capitaine' : isDeputy(p.k) ? ' · adjoint' : ''}${S.team.members[p.k].demo ? ' · <b style="color:var(--or)">fictif</b>' : ''}${cap && phoneOf(p.k) ? ' · ' + esc(phoneOf(p.k)) : ''}${cap && guardOf(p.k).phone ? ' · parent ' + esc(guardOf(p.k).phone) : ''}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">${cap && accessState(p.k) && accessState(p.k) !== 'sent' ? `<span class="pill ${ACCESS_BADGE[accessState(p.k)][1]}" style="font-size:11px;padding:3px 8px">${ACCESS_BADGE[accessState(p.k)][0]}</span>` : ''}<span class="t14" style="font-size:13px">${x ? x.yes + ' / ' + x.conv : ''}</span></div>`;
+    const nom = esc(sqFold(p.name));
+    return cap ? `<button class="li" data-nom="${nom}" data-a="editMember" data-v="${esc(p.k)}">${inner}</button>` : `<div class="li" data-nom="${nom}">${inner}</div>`;
+  }).join('') || '<div class="li small">Aucun joueur.</div>'}<div class="li small" id="sqVide" hidden>Aucun joueur à ce nom.</div></div>
   ${cap ? '<div class="small">Le bouton + crée le compte du joueur avec un mot de passe aléatoire, à lui envoyer par WhatsApp. Touche un joueur pour modifier ses infos ou lui renvoyer ses accès.</div>' : ''}
   ${cap ? vImportBox() : ''}
   ${cap ? vDemoBox() : ''}
   ${(S.team.memberKeys || []).includes(me()) ? `<div class="card" style="gap:8px"><div class="t14" style="font-weight:800">Mon n° de GSM</div><div class="flex" style="align-items:center"><input class="in" type="tel" inputmode="tel" data-f="myPhone" aria-label="Mon numéro de GSM" value="${esc(U.myPhone ?? phoneOf(me()))}"><button class="btn" style="flex:0 0 auto" data-a="saveMyPhone">Enregistrer</button></div><div class="small">Visible uniquement par les capitaines.</div></div>` : ''}
+  ${(S.team.memberKeys || []).includes(me()) && (S.team.push === true || isAdmin()) ? vPush() : ''}
   <button class="link center" data-a="logout">Se déconnecter (${esc(S.user.email)})</button>
   </div>`;
   return html;
@@ -1850,8 +2221,31 @@ function vStats() {
   let html = vHeader('Statistiques') + `<div class="scroll" id="scroll"><div class="tabs" style="grid-template-columns:repeat(4,1fr)">
   ${[['mp', 'Match play'], ['score', 'Stableford'], ['sk', 'Approche'], ['put', 'Putting'], ['pres', 'Présences']].map(([k, l]) => `<button class="tab ${U.statTab === k ? 'on' : ''}" data-a="statTab" data-v="${k}" style="font-size:11px">${l}</button>`).join('')}</div>`;
   if (U.statTab === 'mp') {
-    const rows = rankRows(M.filter(p => St[p.k].mp.length).map(p => { const x = St[p.k]; return { k: p.k, name: p.name, pts: x.pts, sub: 'Simple ' + rec(x.mpS) + ' · Foursome ' + rec(x.mpF) + (x.pb.rounds ? ' · ' + pbText(x.pb) : ''), value: fmtPts(x.pts) }; }), (a, b) => b.pts - a.pts);
-    html += `<div class="small">Simple et foursome · victoire 1 pt, partagé ½ · V-N-D = victoires, nuls, défaites. Touche un joueur pour voir sa fiche.</div><div class="list">${rows.map(r => row(r, 'openPlayer')).join('') || '<div class="li small">Aucun match play saisi.</div>'}</div>`;
+    /* Trois classements : tous les matchs, les simples seuls, les doubles
+       seuls. Meme bareme partout : victoire 1 pt, partage un demi. */
+    const sub = U.mpTab === 'single' || U.mpTab === 'four' ? U.mpTab : 'all';
+    const ptsOf = r => r.w + r.h / 2;
+    const nOf = r => r.w + r.h + r.l;
+    html += `<div class="tabs" style="grid-template-columns:repeat(3,1fr)">
+      ${[['all', 'Tous les matchs'], ['single', 'Simple'], ['four', 'Double']].map(([k, l]) =>
+        `<button class="tab ${sub === k ? 'on' : ''}" data-a="mpTab" data-v="${k}" style="font-size:11px">${l}</button>`).join('')}</div>`;
+    let rows, intro, vide;
+    if (sub === 'all') {
+      intro = 'Simples et doubles réunis · victoire 1 pt, partagé ½ · V-N-D = victoires, nuls, défaites.';
+      vide = 'Aucun match play saisi.';
+      rows = rankRows(M.filter(p => St[p.k].mp.length).map(p => { const x = St[p.k];
+        return { k: p.k, name: p.name, pts: x.pts, sub: 'Simple ' + rec(x.mpS) + ' · Double ' + rec(x.mpF) + (x.pb.rounds ? ' · ' + pbText(x.pb) : ''), value: fmtPts(x.pts) };
+      }), (a, b) => b.pts - a.pts);
+    } else {
+      const four = sub === 'four', get = x => four ? x.mpF : x.mpS;
+      intro = (four ? 'Foursomes seuls' : 'Matchs en simple seuls') + ' · victoire 1 pt, partagé ½.';
+      vide = four ? 'Aucun foursome saisi.' : 'Aucun match en simple saisi.';
+      rows = rankRows(M.filter(p => nOf(get(St[p.k]))).map(p => { const r = get(St[p.k]), n = nOf(r);
+        return { k: p.k, name: p.name, pts: ptsOf(r), sub: rec(r) + ' · ' + n + (n > 1 ? ' matchs' : ' match'), value: fmtPts(ptsOf(r)) };
+      }), (a, b) => b.pts - a.pts);
+    }
+    html += `<div class="small">${intro} Touche un joueur pour voir sa fiche.</div>
+    <div class="list">${rows.map(r => row(r, 'openPlayer')).join('') || '<div class="li small">' + vide + '</div>'}</div>`;
   } else if (U.statTab === 'score') {
     [['stab18', 'Stableford 18 trous'], ['stab9', 'Stableford 9 trous']].forEach(([k, t]) => {
       const rows = rankRows(M.filter(p => St[p.k][k].length).map(p => { const a = St[p.k][k], m = avg(a); return { k: p.k, name: p.name, m, sub: a.length + (a.length > 1 ? ' parties' : ' partie') + ' · meilleur ' + Math.max(...a), value: fmtN(m) }; }), (a, b) => b.m - a.m);
@@ -1996,28 +2390,50 @@ function vBackup() {
   return h + `</div></div></div>`;
 }
 
+/* Detail d'une equipe : capitaines et suppression, sur son propre ecran.
+   La liste de l'onglet Admin reste lisible quel que soit le nombre d'equipes. */
+function vAdminTeam() {
+  const t = S.teams.find(x => x.id === U.selTeam);
+  if (!t) return `<div class="top"><button class="back" data-a="backAdmin">${ICON.back}Admin</button></div><div class="scroll" id="scroll"><div class="card small">Cette équipe n’existe plus.</div></div>`;
+  const caps = t.captains || [];
+  const nm = k => esc((t.members && t.members[k] && t.members[k].name) || String(k).replace(/,/g, '.'));
+  return `<div class="top"><button class="back" data-a="backAdmin">${ICON.back}Admin</button></div>
+  <div class="scroll" id="scroll" style="gap:14px">
+  <div style="display:flex;flex-direction:column;gap:4px"><h2>${esc(t.name)}</h2>
+  <div class="small">${esc(t.season || 'sans saison')} · ${(t.memberKeys || []).length} joueurs${t.id === S.teamId ? ' · équipe affichée dans l’agenda' : ''}</div></div>
+  <div class="card" style="gap:8px"><div class="t14" style="font-weight:800">Capitaines</div>
+  <div class="list">${caps.map(k => `<div class="li"><div class="grow"><span class="t14">${nm(k)}</span><span class="small">${esc(String(k).replace(/,/g, '.'))}</span></div><button class="edit" style="color:var(--red)" data-a="removeCaptain" data-v="${esc(t.id)}|${esc(k)}">Retirer</button></div>`).join('') || '<div class="li small">Aucun capitaine.</div>'}</div>
+  ${U.capTeam === t.id ? `<div class="panel">${(() => {
+    const cand = Object.entries(t.members || {}).filter(([k, m]) => !m.demo && m.email && !caps.includes(k)).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || '', 'fr'));
+    return `<label class="f">Choisir dans l’effectif<select class="in" data-f="cPick" data-r="1"><option value="">Choisir…</option>${cand.map(([k, m]) => `<option value="${esc(k)}" ${U.cPick === k ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="__new" ${U.cPick === '__new' ? 'selected' : ''}>+ Nouvelle personne (hors effectif)</option></select></label>`;
+  })()}
+  ${U.cPick === '__new' ? `<label class="f">Nom du capitaine<input class="in" data-f="cName" value="${esc(U.cName)}"></label><label class="f">E-mail<input class="in" type="email" data-f="cEmail" value="${esc(U.cEmail)}"></label>` : ''}
+    ${U.cErr ? `<div class="err">${esc(U.cErr)}</div>` : ''}<div class="flex"><button class="btn" data-a="capTeam" data-v="">Annuler</button><button class="btn primary" data-a="addCaptain" data-v="${esc(t.id)}">Ajouter</button></div></div>`
+    : `<button class="btn dashed" data-a="capTeam" data-v="${esc(t.id)}">+ Ajouter un capitaine</button>`}</div>
+  <div class="card" style="gap:8px"><div class="t14" style="font-weight:800">Supprimer l’équipe</div>
+  <div class="small">Ses événements, ses résultats et ses fiches de contact disparaissent avec elle. Pense à exporter une sauvegarde d’abord.</div>
+  ${U.delTeam === t.id ? `<div class="flex"><button class="btn" data-a="delTeam" data-v="">Annuler</button><button class="btn" style="background:var(--red);border-color:var(--red);color:#fff" data-a="doDelTeam" data-v="${esc(t.id)}">Confirmer la suppression</button></div>`
+    : `<button class="btn danger" data-a="delTeam" data-v="${esc(t.id)}">Supprimer l’équipe</button>`}</div></div>`;
+}
+
 function vAdmin() {
   let html = `<div class="top"><h1>Admin</h1><div class="sub">Équipes et capitaines</div></div><div class="scroll" id="scroll">
   ${U.capCreated ? vCreated(U.capCreated).replace('data-a="closeCreated"', 'data-a="closeCapCreated"') : ''}
   <div class="card"><div class="t14" style="font-weight:800">Nouvelle équipe</div>
   <div class="row2"><label class="f">Nom<input class="in" data-f="tName" value="${esc(U.tName)}" placeholder="ex. Messieurs 1"></label><label class="f">Saison<input class="in" data-f="tSeason" value="${esc(U.tSeason)}" placeholder="ex. 2026-2027"></label></div>
   <button class="btn primary" data-a="createTeam">Créer l’équipe</button></div>`;
-  S.teams.forEach(t => {
-    const caps = t.captains || [];
-    html += `<div class="card"><div class="toprow"><div><div class="t15" style="font-weight:800">${esc(t.name)}</div><div class="small">${esc(t.season || '')} · ${(t.memberKeys || []).length} joueurs</div></div></div>
-    <div class="small" style="font-weight:700">Capitaine(s)</div>
-    <div class="list">${caps.map(k => `<div class="li"><div class="grow"><span class="t14">${esc((t.members && t.members[k] && t.members[k].name) || k)}</span><span class="small">${esc(String(k).replace(/,/g, '.'))}</span></div><button class="edit" style="color:var(--red)" data-a="removeCaptain" data-v="${esc(t.id)}|${esc(k)}">Retirer</button></div>`).join('') || '<div class="li small">Aucun capitaine.</div>'}</div>
-    ${U.capTeam === t.id ? `<div class="panel">${(() => {
-      const cand = Object.entries(t.members || {}).filter(([k, m]) => !m.demo && m.email && !caps.includes(k)).sort((a, b) => (a[1].name || '').localeCompare(b[1].name || '', 'fr'));
-      return `<label class="f">Choisir dans l’effectif<select class="in" data-f="cPick" data-r="1"><option value="">Choisir…</option>${cand.map(([k, m]) => `<option value="${esc(k)}" ${U.cPick === k ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="__new" ${U.cPick === '__new' ? 'selected' : ''}>+ Nouvelle personne (hors effectif)</option></select></label>`;
-    })()}
-    ${U.cPick === '__new' ? `<label class="f">Nom du capitaine<input class="in" data-f="cName" value="${esc(U.cName)}"></label><label class="f">E-mail<input class="in" type="email" data-f="cEmail" value="${esc(U.cEmail)}"></label>` : ''}
-      ${U.cErr ? `<div class="err">${esc(U.cErr)}</div>` : ''}<div class="flex"><button class="btn" data-a="capTeam" data-v="">Annuler</button><button class="btn primary" data-a="addCaptain" data-v="${esc(t.id)}">Ajouter</button></div></div>`
-      : `<button class="btn dashed" data-a="capTeam" data-v="${esc(t.id)}">+ Ajouter un capitaine</button>`}
-    ${U.delTeam === t.id ? `<div class="flex"><button class="btn" data-a="delTeam" data-v="">Annuler</button><button class="btn" style="background:var(--red);border-color:var(--red);color:#fff" data-a="doDelTeam" data-v="${esc(t.id)}">Confirmer la suppression</button></div>`
-      : `<button class="btn danger" data-a="delTeam" data-v="${esc(t.id)}">Supprimer l’équipe</button>`}
-    </div>`;
-  });
+  /* Liste compacte : une ligne par equipe, le detail sur son propre ecran.
+     Avec une dizaine d'equipes, tout deplier ici devient illisible. */
+  const sorted = S.teams.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
+  html += `<div class="card" style="gap:8px"><div class="toprow"><div class="t14" style="font-weight:800">Équipes</div>
+  <span class="pill">${sorted.length}</span></div>
+  <div class="list">${sorted.map(t => {
+    const nc = (t.captains || []).length;
+    return `<button class="li click" data-a="openTeam" data-v="${esc(t.id)}">
+    <span class="grow" style="text-align:left;min-width:0"><span class="t14" style="font-weight:700">${esc(t.name)}</span>
+    <span class="small">${esc(t.season || 'sans saison')} · ${(t.memberKeys || []).length} joueurs · ${nc ? nc + ' capitaine' + (nc > 1 ? 's' : '') : 'aucun capitaine'}</span></span>
+    ${t.id === S.teamId ? '<span class="pill yes" style="font-size:10px;padding:3px 8px">affichée</span>' : ''}${ICON.chev}</button>`;
+  }).join('') || '<div class="li small">Aucune équipe.</div>'}</div></div>`;
   if (S.team) {
     const M = members().filter(p => !(S.team.members[p.k] || {}).demo);
     html += `<div class="card" style="gap:8px"><div class="t14" style="font-weight:800">Accès des joueurs · ${esc(S.team.title || ('Interclub ' + S.team.name))}</div>
@@ -2030,6 +2446,12 @@ function vAdmin() {
     }).join('') || '<div class="li small">Aucun joueur.</div>'}</div>
     <div class="small">Pour créer ou envoyer un accès : ajoute-toi comme capitaine de l’équipe, puis Effectif → fiche du joueur.</div></div>`;
   }
+  const po = S.team && S.team.push === true;
+  if (S.team) html += `<div class="card" style="gap:8px"><div class="toprow"><div class="t14" style="font-weight:800">Notifications</div>
+  <span class="pill ${po ? 'yes' : ''}">${po ? 'Ouvertes à l’équipe' : 'En essai'}</span></div>
+  <div class="small">${po ? 'Chaque joueur voit la carte Notifications en bas de l’effectif et peut les activer sur son téléphone.'
+    : 'La carte Notifications n’est visible que par toi. Ouvre-la à l’équipe une fois que tu auras vérifié qu’un envoi arrive bien.'}</div>
+  <button class="btn ${po ? '' : 'primary'}" data-a="togglePush">${po ? 'Remettre en essai' : 'Ouvrir à l’équipe'}</button></div>`;
   html += vBackup();
   return html + `<button class="link center" data-a="logout">Se déconnecter (${esc(S.user.email)})</button><div class="small center">${VERSION}</div></div>`;
 }
@@ -2093,7 +2515,7 @@ function fillForm(ev) {
     type: ev.type, title: ev.title || '', date: '', time: ev.time || '', end: ev.end || '',
     place: ev.place || '', notes: ev.notes || '', max: ev.max || '',
     format: ev.format === 'foursome' ? 'foursome' : 'single', holes: ev.holes || 18,
-    home: ev.home !== false, club: ev.club || '', slots: [], imp: !!ev.imp
+    home: ev.home !== false, club: ev.club || '', slots: [], imp: !!ev.imp, lock: Number(ev.lock) || 0, mode: ev.mode === 'match' ? 'match' : 'stroke'
   });
   if (ev.free) {
     U.f.guests = (ev.invited || []).filter(k => k !== me());
@@ -2106,7 +2528,7 @@ function fillForm(ev) {
 
 function resetForm() {
   U.dup = false; U.edit = null; U.editType = null;
-  U.f = { max: '', slots: [], type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
+  U.f = { lock: 0, mode: 'stroke', max: '', slots: [], type: capView() ? 'interclub' : 'matchplay', format: 'single', holes: 18, home: true, club: '', title: '', date: '', time: '', end: '', place: '', notes: '', imp: false, opp1: '', opp2: '', partner: '', guests: [] };
   U.fErr = '';
 }
 const A = {
@@ -2140,7 +2562,7 @@ const A = {
   open: v => { U.view = 'detail'; U.sel = v; U.confirmDel = false; U.cancelAsk = false; U.shareNote = ''; U.shareInApp = false; U.justCreated = false; U.askCycle = null; U.msgDel = false;
     msgMarkRead(getEv(v)); render(); },
   backList: () => { U.view = 'list'; U.sel = null; U.selPlayer = null; U.justCreated = false; render(); },
-  backDetail: () => { U.view = 'detail'; U.pEdit = null; U.addParty = false; U.xEdit = null; render(); },
+  backDetail: () => { U.view = 'detail'; U.pEdit = null; U.addParty = false; U.xEdit = null; U.flRepl = null; U.plNew = []; U.plErr = ''; render(); },
   openResults: () => { U.view = 'results'; U.pEdit = null; U.addParty = false; U.xEdit = null; render(); },
   openAdd: () => { resetForm(); U.view = 'add'; render(); },
   /* Duplication : on reprend la definition de l'evenement, jamais les
@@ -2158,6 +2580,13 @@ const A = {
     const k = me(), id = U.sel, ev = getEv(id);
     if (!ev) return;
     if (ev.date < isoToday() && !capView()) return toast('Événement passé : réponses figées.');
+    /* Inscriptions fermees : on ne peut plus s'ajouter, mais toujours se
+       declarer absent. */
+    if (!capView() && v === 'yes' && ev.closed && (ev.r || {})[k] !== 'yes')
+      return toast(capList() ? 'Inscriptions fermées — préviens ' + capList() + '.' : 'Inscriptions fermées — préviens ton capitaine.');
+    /* Verrou de desistement : on bloque le retrait, jamais l'inscription. */
+    if (!capView() && v !== 'yes' && (ev.r || {})[k] === 'yes' && lockOn(ev))
+      return toast(capList() ? 'Désistements fermés — préviens ' + capList() + '.' : 'Désistements fermés — préviens ton capitaine.');
     if (v === 'no' || !ev.max) return safe(() => updateDoc(evRef(id), { ['r.' + k]: v }));
     safe(() => runTransaction(db, async tx => {
       const snap = await tx.get(evRef(id)); const d = snap.data() || {}; const r = d.r || {};
@@ -2177,6 +2606,16 @@ const A = {
   addSlot: () => { U.f.slots = (U.f.slots || []).concat([{ date: U.f.date || '', time: '' }]); render(); },
   delSlot: i => { U.f.slots.splice(Number(i), 1); render(); },
   askCycle: v => { U.askCycle = v || null; render(); },
+  setR: v => {
+    const i = String(v).lastIndexOf('|'), k = String(v).slice(0, i), s = String(v).slice(i + 1);
+    const ev = getEv(U.sel); U.askCycle = null;
+    if (!ev) return render();
+    const av = (ev.r || {})[k] || 'none';
+    if (s === av) return render();
+    if (s === 'yes' && ev.max && isFull(ev)) toast('Attention : maximum dépassé (' + ev.max + ')');
+    render();
+    safe(() => updateDoc(evRef(U.sel), { ['r.' + k]: s === 'none' ? deleteField() : s }));
+  },
   msgDel: v => { U.msgDel = v === '1'; render(); },
   msgAllDel: v => { U.msgAllDel = v === '1'; render(); },
   msgClearAll: () => {
@@ -2191,6 +2630,13 @@ const A = {
   },
   msgClear: () => { U.msgDel = false; safe(() => updateDoc(evRef(U.sel), { msg: deleteField() }), 'Mot effacé'); },
   cycle: k => { U.askCycle = null; const ev0 = getEv(U.sel); if (ev0.max && ((ev0.r || {})[k] || 'none') === 'none' && isFull(ev0)) toast('Attention : maximum dépassé (' + ev0.max + ')'); const ev = ev0; const v = (ev.r || {})[k] || 'none'; const n = v === 'none' ? 'yes' : v === 'yes' ? 'no' : 'none'; safe(() => updateDoc(evRef(U.sel), { ['r.' + k]: n === 'none' ? deleteField() : n })); },
+  /* Fermeture manuelle des inscriptions : le capitaine ferme quand il a
+     compose ses departs. Se declarer absent reste toujours permis. */
+  toggleClosed: () => {
+    const ev = getEv(U.sel); if (!ev) return;
+    safe(() => updateDoc(evRef(U.sel), { closed: ev.closed ? deleteField() : true }),
+      ev.closed ? 'Inscriptions rouvertes' : 'Inscriptions fermées');
+  },
   toggleImp: () => {
     const ev = getEv(U.sel); if (!ev) return;
     safe(() => updateDoc(evRef(U.sel), { imp: ev.imp ? deleteField() : true }),
@@ -2227,6 +2673,19 @@ const A = {
     try { await navigator.clipboard.writeText(txt); toast('Message copié'); }
     catch (e) { toast('Copie impossible sur cet appareil'); }
   },
+  /* Desistement apres verrouillage : le joueur ne connait pas forcement le
+     numero du capitaine, alors on passe par le partage natif — il choisit le
+     destinataire dans son propre WhatsApp. */
+  tellCap: async () => {
+    const ev = getEv(U.sel); if (!ev) return;
+    const txt = [nameOf(me()) + ' — désistement',
+      typeOf(ev.type).l + ' · ' + longDate(ev.date) + (ev.time ? ' · ' + timeText(ev) : ''),
+      '', 'Je ne pourrai finalement pas être là. Désolé pour le dérangement.'].join('\n');
+    try { if (navigator.share) { await navigator.share({ text: txt }); return; } }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(txt); toast('Message copié — colle-le dans WhatsApp'); }
+    catch (e) { toast('Copie impossible sur cet appareil'); }
+  },
   confirmDel: v => { U.confirmDel = v === '1'; render(); },
   doDelete: () => { const id = U.sel; U.view = 'list'; U.sel = null; U.confirmDel = false; render(); safe(() => deleteDoc(evRef(id)), 'Événement supprimé'); },
   fset: v => {
@@ -2247,8 +2706,10 @@ const A = {
     if (f.end) ev.end = f.end;
     if (f.imp) ev.imp = true;
     if (f.notes) ev.notes = f.notes.trim();
+    if (cap && Number(f.lock) > 0) ev.lock = Number(f.lock);
     if (f.type === 'matchplay' || f.type === 'redtide') { ev.format = f.format || 'single'; ev.holes = f.holes || 18; }
-    if (isCourse(f.type)) ev.scoring = 'stableford';
+    if (isCourse(efType(f))) ev.scoring = 'stableford';
+    if (f.type === 'rwgc') ev.mode = f.mode === 'match' ? 'match' : 'stroke';
     if (isSkills(f.type)) { const r = String(has(f.rules) ? f.rules : SKILL_RULES).trim(); if (r) ev.rules = r; }
     if (cap) {
       if (isTeamMatch(f.type)) {
@@ -2284,7 +2745,7 @@ const A = {
       // group, invited et sideA/sideB restent intacts.
       const id = U.edit;
       const up = { type: ev.type, title: ev.title, date: ev.date, time: ev.time, place: ev.place };
-      ['end', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
+      ['end', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock', 'mode'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
       up.home = isTeamMatch(ev.type) ? ev.home : deleteField();
       U.edit = null; U.view = 'detail'; render();
       return safe(() => updateDoc(evRef(id), up), 'Événement modifié');
@@ -2316,7 +2777,22 @@ const A = {
     safe(() => updateDoc(evRef(ev.id), { parties: P }), 'Résultat enregistré');
   },
   /* departs (flys) */
-  openFlights: () => { U.view = 'flights'; U.flNew = []; U.flFour = false; U.flErr = ''; render(); },
+  openFlights: () => {
+    U.view = 'flights'; U.flNew = []; U.flFour = false; U.flErr = ''; U.flRepl = null; render();
+    /* Les parties naissent des departs. Ce rattrapage ne peut pas rester
+       reserve au capitaine : sans lui, aucun bouton Saisir n'apparait, et sur
+       un appel a tous aucun capitaine ne passe jamais. */
+    const ev = getEv(U.sel);
+    if (ev && flOf(ev).length) {
+      const P = flSync(ev, flOf(ev));
+      if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
+    }
+  },
+  flScore: i => {
+    const ev = getEv(U.sel), p = (ev.parties || [])[Number(i)]; if (!p) return;
+    U.view = 'results'; U.pEdit = Number(i); U.addParty = false;
+    U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; render();
+  },
   flPick: k => {
     const s = (U.flNew || []).slice(), i = s.indexOf(k);
     if (i >= 0) s.splice(i, 1);
@@ -2334,13 +2810,68 @@ const A = {
     const base = hmToMin(ev.time), n = flOf(ev).length;
     if (base !== null) f.t = minToHm(base + n * flGap(ev));
     U.flNew = []; U.flFour = false; U.flErr = ''; render();
-    safe(() => updateDoc(evRef(ev.id), { flights: flOf(ev).concat([f]) }), 'Départ créé');
+    const F = flOf(ev).concat([f]);
+    safe(() => updateDoc(evRef(ev.id), { flights: F, parties: flSync(ev, F) }), 'Départ créé');
   },
   flDel: i => { const ev = getEv(U.sel); const F = flOf(ev).slice(); F.splice(Number(i), 1);
-    safe(() => updateDoc(evRef(ev.id), { flights: F }), 'Départ supprimé'); },
+    safe(() => updateDoc(evRef(ev.id), { flights: F, parties: flSync(ev, F) }), 'Départ supprimé'); },
   flFour: i => { const ev = getEv(U.sel); const F = flOf(ev).map(x => Object.assign({}, x));
     const f = F[Number(i)]; if (!f) return; if (f.f) delete f.f; else f.f = 1;
-    safe(() => updateDoc(evRef(ev.id), { flights: F })); },
+    safe(() => updateDoc(evRef(ev.id), { flights: F, parties: flSync(ev, F) })); },
+  toggleDeputy: k => {
+    const d = deputies().slice(), i = d.indexOf(k);
+    if (i >= 0) d.splice(i, 1); else d.push(k);
+    safe(() => updateDoc(doc(db, 'teams', S.teamId), { deputies: d }),
+      i >= 0 ? nameOf(k) + ' n’est plus adjoint' : nameOf(k) + ' est capitaine adjoint');
+  },
+  sqSort: v => { U.sqSort = v === 'hcp' ? 'hcp' : 'name'; render(); },
+  openPools: () => {
+    U.view = 'pools'; U.plNew = []; U.plErr = ''; render();
+    /* Les parties naissent des poules, comme pour les departs : sans ce
+       rattrapage aucun bouton Saisir n'apparait. */
+    const ev = getEv(U.sel);
+    if (ev && plOf(ev).length) {
+      const P = plSync(ev, plOf(ev));
+      if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
+    }
+  },
+  plPick: k => {
+    const sel = (U.plNew || []).slice(), i = sel.indexOf(k);
+    if (i >= 0) sel.splice(i, 1); else if (sel.length < 5) sel.push(k);
+    U.plNew = sel; U.plErr = ''; render();
+  },
+  plClear: () => { U.plNew = []; U.plErr = ''; render(); },
+  plSave: () => {
+    const ev = getEv(U.sel), sel = (U.plNew || []).slice();
+    if (sel.length < 3) { U.plErr = 'Il faut au moins 3 joueurs dans une poule.'; return render(); }
+    const G = plOf(ev).concat([{ p: sel }]);
+    U.plNew = []; U.plErr = ''; render();
+    safe(() => updateDoc(evRef(ev.id), { pools: G, parties: plSync(ev, G) }), 'Poule ' + plName(G.length - 1) + ' créée');
+  },
+  plDel: i => {
+    const ev = getEv(U.sel), G = plOf(ev).slice();
+    if (!G[Number(i)]) return;
+    G.splice(Number(i), 1); render();
+    safe(() => updateDoc(evRef(ev.id), { pools: G, parties: plSync(ev, G) }), 'Poule supprimée');
+  },
+  flReplOpen: v => { U.flRepl = String(v); render(); },
+  flReplCancel: () => { U.flRepl = null; render(); },
+  flRepl: k => {
+    const ev = getEv(U.sel);
+    const [i, j] = String(U.flRepl || '').split(':').map(Number);
+    const F = flOf(ev).map(x => Object.assign({}, x, { p: (x.p || []).slice() }));
+    const p = F[i] && F[i].p; U.flRepl = null;
+    if (!p || !has(p[j]) || p[j] === k) return render();
+    const out = p[j];
+    /* Si le remplacant jouait deja ailleurs, les deux permutent. */
+    let at = null;
+    F.forEach((f, a) => (f.p || []).forEach((x, b) => { if (x === k) at = [a, b]; }));
+    p[j] = k;
+    if (at) F[at[0]].p[at[1]] = out;
+    render();
+    safe(() => updateDoc(evRef(ev.id), { flights: F, parties: flSync(ev, F) }),
+      at ? nameOf(k) + ' et ' + nameOf(out) + ' ont échangé' : nameOf(out) + ' remplacé par ' + nameOf(k));
+  },
   flUp: v => A.flSwap(v, -1),
   flDown: v => A.flSwap(v, 1),
   flSwap: (v, d) => {
@@ -2349,7 +2880,7 @@ const A = {
     const p = F[i] && F[i].p; if (!p) return;
     const k = j + d; if (k < 0 || k >= p.length) return;
     [p[j], p[k]] = [p[k], p[j]];
-    safe(() => updateDoc(evRef(ev.id), { flights: F }));
+    safe(() => updateDoc(evRef(ev.id), { flights: F, parties: flSync(ev, F) }));
   },
   flRetime: () => { const ev = getEv(U.sel);
     safe(() => updateDoc(evRef(ev.id), { flights: flRetime(ev, flOf(ev)) }), 'Heures recalculées'); },
@@ -2395,7 +2926,10 @@ const A = {
     safe(() => updateDoc(evRef(ev.id), { ['extra.' + k]: { putts: U.xPutts || '', gir: U.xGir || '', udOk: U.xUdOk || '', udTry: U.xUdTry || '', sOk: U.xSOk || '', sTry: U.xSTry || '' } }), 'Enregistré');
   },
   /* stats */
+  openTeam: v => { U.selTeam = v; U.view = 'adminTeam'; U.capTeam = ''; U.delTeam = ''; U.cPick = ''; U.cErr = ''; render(); },
+  backAdmin: () => { U.view = 'list'; U.selTeam = ''; U.capTeam = ''; U.delTeam = ''; render(); },
   statTab: v => { U.statTab = v; render(); },
+  mpTab: v => { U.mpTab = v; render(); },
   openPlayer: k => { U.view = 'player'; U.selPlayer = k; render(); },
   openMatches: k => { U.view = 'matches'; U.selPlayer = k; U.mFilter = 'all'; U.prevView = 'list'; render(); },
   ficheMatches: v => { const [k, f] = v.split(':'); U.prevView = U.view === 'player' ? 'player' : 'list'; U.view = 'matches'; U.selPlayer = k; U.mFilter = f; render(); },
@@ -2486,12 +3020,26 @@ const A = {
   removeMember: () => {
     const k = U.mEdit; U.mEdit = null; render();
     safe(async () => {
-      await updateDoc(doc(db, 'teams', S.teamId), { ['members.' + k]: deleteField(), memberKeys: arrayRemove(k) });
+      /* Un adjoint retire de l'effectif ne doit pas garder ses pouvoirs. */
+      await updateDoc(doc(db, 'teams', S.teamId), Object.assign(
+        { ['members.' + k]: deleteField(), memberKeys: arrayRemove(k) },
+        isDeputy(k) ? { deputies: deputies().filter(x => x !== k) } : {}));
       // La fiche de contact est conservée (GSM + mot de passe) : si le joueur
       // revient, ses accès sont retrouvés sans repasser par Firebase.
       if (phoneOf(k) || pwdOf(k)) await setContact(k, { left: Date.now() });
     }, 'Joueur retiré — ses accès restent mémorisés');
   },
+  togglePush: () => { const on = S.team.push === true;
+    safe(() => updateDoc(doc(db, 'teams', S.teamId), { push: on ? deleteField() : true }),
+      on ? 'Notifications remises en essai' : 'Notifications ouvertes à l’équipe'); },
+  copyToken: async () => {
+    const t = ((S.contacts[me()] || {}).push || {}).token || '';
+    if (!t) return toast('Aucun jeton sur cet appareil.');
+    try { await navigator.clipboard.writeText(t); toast('Jeton copié'); }
+    catch (e) { toast('Copie impossible — jeton : ' + t.slice(0, 24) + '…'); }
+  },
+  pushOn: () => pushEnable(),
+  pushOff: () => pushDisable(),
   saveMyPhone: () => { const ph = (U.myPhone ?? phoneOf(me())).trim(); if (!okPhone(ph)) return toast('N° de GSM invalide.'); U.myPhone = undefined; safe(() => setPhone(me(), ph), 'GSM enregistré'); },
   editTitle: () => {
     const t = S.team; U.titleEdit = true; U.msgAllDel = false;
@@ -2702,7 +3250,7 @@ const A = {
     }, 'Capitaine retiré');
   },
   delTeam: v => { U.delTeam = v || null; render(); },
-  doDelTeam: tid => { U.delTeam = null; render(); safe(async () => { await deleteDoc(doc(db, 'teams', tid)); await syncCaptainIndex(S.teams.filter(x => x.id !== tid)); }, 'Équipe supprimée'); }
+  doDelTeam: tid => { U.delTeam = null; U.view = 'list'; U.selTeam = ''; render(); safe(async () => { await deleteDoc(doc(db, 'teams', tid)); await syncCaptainIndex(S.teams.filter(x => x.id !== tid)); }, 'Équipe supprimée'); }
 };
 
 /* ---------- event wiring ---------- */
@@ -2724,6 +3272,8 @@ function setField(el) {
   }
   else if (f === 'shareInApp') U.shareInApp = el.checked;
   else if (f === 'flFour') { U.flFour = el.checked; render(); return; }
+  /* Pas de render() : il reconstruit le DOM et le champ perdrait le curseur. */
+  else if (f === 'sqQ') { U.sqQ = el.value; sqFilter(); return; }
   else if (f.startsWith('tiDate.')) {
     const [, k, side] = f.split('.');
     U.tiDates = U.tiDates || {};
