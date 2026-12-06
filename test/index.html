@@ -172,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v11.2";   // a incrementer a chaque publication
+const VERSION = "v11.4";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -1430,6 +1430,25 @@ function plTile(ev) {
     <span class="small" style="font-weight:700">${esc(sub)}</span>
     <span class="small">Cliquer pour voir les poules</span></button>`;
 }
+/* Un resultat de tableau ouvre le tour suivant : ses rencontres doivent
+   naitre tout de suite, sinon il faudrait quitter l'ecran et y revenir pour
+   pouvoir saisir la finale. */
+function koAfter(ev, P) {
+  if (!koOf(ev, 'main').length && !koOf(ev, 'cons').length) return P;
+  return koSync(Object.assign({}, ev, { parties: P }));
+}
+/* Le panneau de saisie, affiche la ou se trouve le match : sous la ligne
+   dans une poule ou un tableau, au bas de l'ecran Resultats. */
+function scoreBox(ev, ep) {
+  const M = (ev.holes || 18) === 9 ? M9 : M18;
+  return `<div class="panel"><div class="t14" style="font-weight:800">Qui gagne ?</div>
+    <button class="btn left ${U.pOut === 'win' ? 'sel' : ''}" data-a="pOut" data-v="win">${esc(names(ep.a))} gagne</button>
+    <button class="btn left ${U.pOut === 'half' ? 'sel' : ''}" data-a="pOut" data-v="half">Partagé (all square)</button>
+    <button class="btn left ${U.pOut === 'loss' ? 'sel' : ''}" data-a="pOut" data-v="loss">${esc(names(ep.b))} gagne</button>
+    ${U.pOut !== 'half' ? `<label class="f">Écart<select class="in" data-f="pMargin">${M.map(m => `<option ${m === U.pMargin ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
+    <div class="flex"><button class="btn" data-a="cancelParty">Annuler</button><button class="btn primary" data-a="saveResult">Valider</button></div>
+    ${ep.outcome ? `<button class="btn danger" data-a="clearResult">Effacer le résultat</button>` : ''}</div>`;
+}
 /* ---------- tableaux finaux ---------- */
 const koOf = (ev, side) => (((ev && ev.ko) || {})[side]) || [];
 const KO_SIDES = [['main', 'Tableau principal'], ['cons', 'Consolante']];
@@ -1512,7 +1531,8 @@ function koTie(ev, t, boss, mk, side, ri, ti) {
   return `<div class="li"><div class="grow t14">${nom(t.a)} <span class="small">contre</span> ${nom(t.b)}
     <span class="small"${q && q.outcome === 'half' ? ' style="color:var(--or);font-weight:700"' : ''}>${q && q.outcome === 'half' ? 'Partagé — à départager pour la suite' : esc(flOutText(q))}</span></div>
     ${modif ? `<button class="pill click" data-a="koSwap" data-v="${side}:${ti}:a" aria-label="Changer le premier joueur">⇄</button>` : ''}
-    ${peut && pi >= 0 ? `<button class="pill click" data-a="flScore" data-v="${pi}" style="margin-left:4px">${q && q.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`;
+    ${peut && pi >= 0 ? `<button class="pill click" data-a="scoreHere" data-v="${pi}" style="margin-left:4px">${q && q.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`
+    + (peut && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : '');
 }
 /* Choisir le remplacant d'une place du premier tour : tout joueur du meme
    tableau, les deux echangent. */
@@ -1537,7 +1557,17 @@ function vKo(ev) {
   KO_SIDES.forEach(([side, titre]) => {
     const rounds = koRounds(ev, side);
     if (!rounds.length) return;
-    html += `<div class="card"><div class="t14" style="font-weight:800">${titre}</div>`;
+    /* Un seul tableau ouvert a la fois : les deux a l'ecran, c'est deux fois
+       trop de lignes pour trouver le match qu'on cherche. */
+    const ouvert = U.koSee === side;
+    const reste = rounds.reduce((a, r) => a + r.filter(t => {
+      if (!t.a || !t.b) return false;
+      const i = flFind(ev, { a: [t.a], b: [t.b] });
+      return i >= 0 && !ev.parties[i].outcome; }).length, 0);
+    html += `<div class="card"><button class="toprow click" data-a="koSee" data-v="${side}" style="background:none;border:0;padding:0;width:100%;text-align:left">
+      <div class="t14" style="font-weight:800">${titre}</div>
+      <span class="small">${reste ? reste + ' match' + (reste > 1 ? 's' : '') + ' à saisir' : 'complet'} · ${ouvert ? 'masquer' : 'afficher'}</span></button>`;
+    if (!ouvert) { html += '</div>'; return; }
     rounds.forEach((r, ri) => {
       html += `<div class="toprow small" style="padding:0 4px;font-weight:700"><span>${esc(koTour(r.length))}</span></div>
       <div class="list">${r.map((t, ti) => koTie(ev, t, boss, mk, side, ri, ti)
@@ -1566,7 +1596,8 @@ function plMatchList(ev, g, k, boss, mk) {
       <div class="grow t14"><span class="small">contre</span> ${esc(nameOf(adv))}
         ${pt && pt.outcome ? `<span class="small" style="font-weight:700">${esc(flOutText(pt))}</span>`
           : '<span class="small">Résultat à saisir</span>'}</div>
-      ${peut && pi >= 0 ? `<button class="pill click" data-a="flScore" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`;
+      ${peut && pi >= 0 ? `<button class="pill click" data-a="scoreHere" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`
+      + (peut && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : '');
   }).join('');
 }
 function vPools(ev) {
@@ -1703,7 +1734,8 @@ function vFlights(ev) {
       return `<div style="display:flex;flex-direction:column;gap:4px">
         <div class="t14" style="font-weight:600">${esc(flVs(m))}</div>
         <div class="toprow" style="flex-wrap:wrap;gap:6px"><span class="pill ${cls}" style="max-width:100%">${esc(flOutText(pt))}</span>
-        ${canRes && pi >= 0 ? `<button class="edit" style="margin-left:auto" data-a="flScore" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div></div>`;
+        ${canRes && pi >= 0 ? `<button class="edit" style="margin-left:auto" data-a="scoreHere" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>
+        ${canRes && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : ''}</div>`;
     }).join('')}</div>`
       : '<div class="small" style="color:var(--red)">Il faut 2, 3 ou 4 joueurs.</div>'}
     ${cap ? `<div class="flex">${(f.p || []).length === 4 ? `<button class="btn" data-a="flFour" data-v="${i}">${f.f ? 'Passer en 2 simples' : 'Passer en foursome'}</button>` : ''}
@@ -1960,16 +1992,7 @@ function vResults(ev) {
     html += `<div class="toprow"><div style="font-size:16px;font-weight:800">${isIC ? 'Ordre de départ' : 'Parties'}</div>
       <div style="font-size:13px;font-weight:800;color:var(--g)">${!ev.free && any ? (isIC ? 'Nous ' + half(won) + ' – ' + half(lost) + ' ' + esc(ev.club || '') : 'Équipe ' + half(won) + ' – ' + half(lost)) : ''}</div></div>
       ${cards || '<div class="small">Aucune partie encore.' + (cap && !ev.free ? ' Ajoute les départs ci-dessous.' : '') + '</div>'}`;
-    if (ep && (canRes || inParty(ep))) {
-      const M = (ev.holes || 18) === 9 ? M9 : M18;
-      html += `<div class="panel"><div class="t14" style="font-weight:800">Qui gagne ?</div>
-      <button class="btn left ${U.pOut === 'win' ? 'sel' : ''}" data-a="pOut" data-v="win">${esc(names(ep.a))} gagne</button>
-      <button class="btn left ${U.pOut === 'half' ? 'sel' : ''}" data-a="pOut" data-v="half">Partagé (all square)</button>
-      <button class="btn left ${U.pOut === 'loss' ? 'sel' : ''}" data-a="pOut" data-v="loss">${esc(names(ep.b))} gagne</button>
-      ${U.pOut !== 'half' ? `<label class="f">Écart<select class="in" data-f="pMargin">${M.map(m => `<option ${m === U.pMargin ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
-      <div class="flex"><button class="btn" data-a="cancelParty">Annuler</button><button class="btn primary" data-a="saveResult">Valider</button></div>
-      ${ep.outcome ? `<button class="btn danger" data-a="clearResult">Effacer le résultat</button>` : ''}</div>`;
-    }
+    if (ep && (canRes || inParty(ep))) html += scoreBox(ev, ep);
     if (((cap && !ev.free) || (ev.open && ev.org === mk)) && !ep) {
       if (!U.addParty) html += `<button class="btn dashed" data-a="openAddParty">${isIC ? '+ Ajouter un départ' : '+ Ajouter une partie'}</button>`;
       else {
@@ -2955,17 +2978,17 @@ const A = {
     const q = P[U.pEdit]; if (!q) return;
     delete q.outcome; delete q.margin;
     U.pEdit = null; render();
-    safe(() => updateDoc(evRef(ev.id), { parties: P }), 'Résultat effacé');
+    safe(() => updateDoc(evRef(ev.id), { parties: koAfter(ev, P) }), 'Résultat effacé');
   },
   saveResult: () => {
     const ev = getEv(U.sel); const P = (ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : [])).map(x => ({ ...x }));
     P[U.pEdit] = { ...P[U.pEdit], outcome: U.pOut, margin: U.pOut === 'half' ? '' : U.pMargin };
     U.pEdit = null; render();
-    safe(() => updateDoc(evRef(ev.id), { parties: P }), 'Résultat enregistré');
+    safe(() => updateDoc(evRef(ev.id), { parties: koAfter(ev, P) }), 'Résultat enregistré');
   },
   /* departs (flys) */
   openFlights: () => {
-    U.view = 'flights'; U.flNew = []; U.flFour = false; U.flErr = ''; U.flRepl = null; render();
+    U.view = 'flights'; U.flNew = []; U.flFour = false; U.flErr = ''; U.flRepl = null; U.pEdit = null; render();
     /* Les parties naissent des departs. Ce rattrapage ne peut pas rester
        reserve au capitaine : sans lui, aucun bouton Saisir n'apparait, et sur
        un appel a tous aucun capitaine ne passe jamais. */
@@ -2978,6 +3001,12 @@ const A = {
   flScore: i => {
     const ev = getEv(U.sel), p = (ev.parties || [])[Number(i)]; if (!p) return;
     U.view = 'results'; U.pEdit = Number(i); U.addParty = false;
+    U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; render();
+  },
+  /* Saisie sur place : on reste sur l'ecran, le panneau s'ouvre sous la ligne. */
+  scoreHere: i => {
+    const ev = getEv(U.sel), p = (ev.parties || [])[Number(i)]; if (!p) return;
+    U.pEdit = U.pEdit === Number(i) ? null : Number(i);
     U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; render();
   },
   flPick: k => {
@@ -3013,7 +3042,7 @@ const A = {
   },
   sqSort: v => { U.sqSort = v === 'hcp' ? 'hcp' : 'name'; render(); },
   openPools: () => {
-    U.view = 'pools'; U.plNew = []; U.plErr = ''; U.plSee = null; render();
+    U.view = 'pools'; U.plNew = []; U.plErr = ''; U.plSee = null; U.pEdit = null; render();
     /* Les parties naissent des poules, comme pour les departs : sans ce
        rattrapage aucun bouton Saisir n'apparait. */
     const ev = getEv(U.sel);
@@ -3023,7 +3052,7 @@ const A = {
     }
   },
   openKo: () => {
-    U.view = 'ko'; U.koSwap = null; render();
+    U.view = 'ko'; U.koSwap = null; U.pEdit = null; render();
     const ev = getEv(U.sel); if (!ev) return;
     /* Un tour devient jouable des que le precedent est tranche : on cree les
        parties manquantes a chaque passage, comme pour les poules. */
@@ -3043,6 +3072,7 @@ const A = {
     U.view = 'pools'; U.koSwap = null; render();
     safe(() => updateDoc(evRef(ev.id), { ko: deleteField(), parties: koSync(apres) }), 'Tableaux supprimés');
   },
+  koSee: v => { U.koSee = U.koSee === String(v) ? null : String(v); U.pEdit = null; U.koSwap = null; render(); },
   koSwap: v => { U.koSwap = U.koSwap === String(v) ? null : String(v); render(); },
   koCancel: () => { U.koSwap = null; render(); },
   koPick: k => {
