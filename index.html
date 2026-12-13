@@ -172,7 +172,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v11.4";   // a incrementer a chaque publication
+const VERSION = "v11.5";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -226,7 +226,7 @@ const SKILL_RULES = 'Tours de ' + SKILL_HOLES + ' trous à la pépinière, autan
   + '\n\nPutting : 1 putt 2 points, 2 putts 1 point, au-delà 0.'
   + '\n\nChacun additionne ses points et encode ses deux totaux à la fin ; le capitaine peut saisir tous les totaux.';
 /* Les deux parcours du club ; 'Autre' laisse la main a un lieu libre. */
-const TERRAINS = ['La Marache', 'Le Lion'];
+const TERRAINS = ['La Marache', 'Le Lion', 'Le Bois-Héros'];
 const FILTERS = [
   { k: 'all', l: 'Tous' }, { k: 'ic', l: 'Interclub' }, { k: 'friendly', l: 'Amicaux' }, { k: 'mp', l: 'Match play' }, { k: 'rwgc', l: 'RWGC' }, { k: 'cal', l: 'Sélection' }, { k: 'course', l: 'Parcours' },
   { k: 'training', l: 'Practice' }, { k: 'lesson', l: 'Cours' }, { k: 'social', l: 'Social' }
@@ -553,7 +553,7 @@ function computeStats() {
       const inv = ev.free ? (ev.invited || []).includes(k) : memberKeys.includes(k);
       if (inv) { S2[k].conv++; if (ev.r && ev.r[k] === 'yes') S2[k].yes++; }
     });
-    if (isMPt(efType(ev))) {
+    if (isMPt(efType(ev)) && (!U.champOnly || ev.champ)) {
       Object.entries(ev.extra || {}).forEach(([k, e]) => {
         const B = S2[k] && S2[k].pb; if (!B || !e) return;
         if (!has(e.pars) && !has(e.birdies)) return;
@@ -1090,7 +1090,7 @@ function vAgenda() {
       : `${e.open ? 'Appel à tous · ' : e.free ? 'Partie libre · ' : ''}${esc(typeText(e))}${e.time ? ' · ' + esc(timeText(e)) : ''}${e.cancel || e.open ? '' : places}${e.group ? ' · créneau lié' : ''}`;
     return `<button class="ev${e.cancel ? ' off' : ''}" data-a="open" data-v="${esc(e.id)}">
     <span class="tile" style="background:${e.cancel ? '#9AA3AE' : typeOf(e.type).color};color:${e.cancel ? '#fff' : ink(typeOf(e.type).color)}"><span>${JOURS[d.getDay()]}</span><b>${d.getDate()}</b><span>${MOIS_C[d.getMonth()].replace('.', '').toUpperCase()}</span></span>
-    <span class="grow"><span class="t15 ell${e.cancel ? ' strike' : ''}">${esc(e.title)}</span><span class="small ell">${sub}</span></span>${msgUnread(e) ? MSGMK : ''}${e.open && !e.cancel ? callMark(left, full) : ''}${e.imp && !e.cancel ? STAR : ''}${right}</button>`;
+    <span class="grow"><span class="t15 ell${e.cancel ? ' strike' : ''}">${esc(e.title)}</span><span class="small ell">${sub}</span></span>${msgUnread(e) ? MSGMK : ''}${e.open && !e.cancel ? callMark(left, full) : ''}${e.champ && !e.cancel ? CUPMK : ''}${e.imp && !e.cancel ? STAR : ''}${right}</button>`;
   };
   const groups = gs => gs.map(g => `<div class="month">${g.month}</div>${g.items.map(item).join('')}`).join('');
   const now = new Date();
@@ -1135,6 +1135,12 @@ const LION_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAAAyCAYAAAAn
 const STAR = '<img class="mk" src="' + LION_SRC + '" alt="" title="Événement important" aria-label="Événement important">';
 /* Appel a tous : un golfeur, dessine ici, pantalon bleu et polo blanc. */
 const GOLFER_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>  <g stroke='#1E3A5F' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' fill='none'>    <path d='M14.5 3.2 L21 1.2'/>  </g>  <circle cx='10.6' cy='5.3' r='2.5' fill='#1E3A5F'/>  <path d='M8.3 8.2 h4.8 a1 1 0 0 1 1 1 l.5 4.6 h-7.8 l.5 -4.6 a1 1 0 0 1 1 -1 z'        fill='#FFFFFF' stroke='#1E3A5F' stroke-width='1.3' stroke-linejoin='round'/>  <path d='M13.1 8.6 L16.2 4.6' fill='none' stroke='#FFFFFF' stroke-width='2.6' stroke-linecap='round'/>  <path d='M13.1 8.6 L16.2 4.6' fill='none' stroke='#1E3A5F' stroke-width='1.3' stroke-linecap='round'/>  <path d='M6.8 14.2 h7.8 l-.6 7.4 h-2.4 l-.5 -4.6 -1.1 4.6 h-2.4 z' fill='#1E3A5F'/>  <ellipse cx='11' cy='22.4' rx='6.2' ry='1' fill='#1E3A5F' opacity='.22'/></svg>";
+/* Un match play « championnat » : il compte dans les statistiques comme les
+   autres, mais on peut n'afficher que ceux-la. */
+const champOk = t => t === 'matchplay' || t === 'redtide' || t === 'poules' || t === 'rwgc';
+const CUP_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M10 20h4M12 13v7M16 6h3v1a3 3 0 0 1-3 3M8 6H5v1a3 3 0 0 0 3 3"/></svg>';
+const CUPMK = '<span class="mk" style="color:#B7791F;display:inline-flex;vertical-align:-2px" title="Championnat" aria-label="Championnat">' + CUP_SVG + '</span>';
+const champBtn = () => `<button class="btn ${U.champOnly ? 'sel' : ''}" data-a="champOnly" style="display:flex;align-items:center;justify-content:center;gap:8px" aria-pressed="${U.champOnly ? 'true' : 'false'}"><span style="color:#B7791F;display:inline-flex">${CUP_SVG}</span>${U.champOnly ? 'Championnat seulement · tout afficher' : 'N’afficher que le championnat'}</button>`;
 const CALLMK = '<span class="mk mkg" title="Appel à tous" aria-label="Appel à tous">' + GOLFER_SVG + '</span>';
 /* Enveloppe rouge : un mot du capitaine pas encore lu sur cet appareil. */
 const MSGMK = '<span class="mk mkg msgmk" title="Message non lu" aria-label="Message non lu">'
@@ -1867,7 +1873,7 @@ function vDetail(ev) {
   <div class="scroll" id="scroll" style="gap:18px">
   <div style="display:flex;flex-direction:column;gap:8px">
     <span class="badge" style="background:${ev.cancel ? '#9AA3AE' : t.color};color:${ev.cancel ? '#fff' : ink(t.color)}">${ev.cancel ? 'Annulé · ' : ''}${esc(typeText(ev))}</span>
-    <h2${ev.cancel ? ' class="strike"' : ''}>${ev.open && !ev.cancel ? CALLMK + ' ' : ''}${ev.imp && !ev.cancel ? STAR + ' ' : ''}${esc(ev.title)}</h2>
+    <h2${ev.cancel ? ' class="strike"' : ''}>${ev.open && !ev.cancel ? CALLMK + ' ' : ''}${ev.champ && !ev.cancel ? CUPMK + ' ' : ''}${ev.imp && !ev.cancel ? STAR + ' ' : ''}${esc(ev.title)}</h2>
     <div class="sub" style="font-weight:500">${dateText(ev)}${ev.time ? ' · ' + esc(timeText(ev)) : ''}</div>
     ${ev.place ? `<div class="sub" style="font-weight:500">${esc(ev.place)}</div>` : ''}
     ${lockH(ev) && !ev.cancel ? `<div class="small" style="font-weight:600;color:${lockOn(ev) ? 'var(--or)' : 'inherit'}">${lockOn(ev)
@@ -2098,6 +2104,8 @@ function vAdd() {
     <div class="row2"><button class="btn ${f.home !== false ? 'sel' : ''}" data-a="fset" data-v="home:1">Domicile</button><button class="btn ${f.home === false ? 'sel' : ''}" data-a="fset" data-v="home:0">Extérieur</button></div>` : ''}
   ${isMatch ? `<div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)">Formule<div class="row2"><button class="btn ${f.format !== 'foursome' ? 'sel' : ''}" data-a="fset" data-v="format:single">Simple</button><button class="btn ${f.format === 'foursome' ? 'sel' : ''}" data-a="fset" data-v="format:foursome">Foursome</button></div></div>` : ''}
   ${isMatch || isIC ? `<div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)">Nombre de trous<div class="row2"><button class="btn ${f.holes === 9 ? 'sel' : ''}" data-a="fset" data-v="holes:9">9 trous</button><button class="btn ${f.holes !== 9 ? 'sel' : ''}" data-a="fset" data-v="holes:18">18 trous</button></div></div>` : ''}
+  ${isMatch ? `<label class="f" style="flex-direction:row;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" data-f="f.champ" ${f.champ ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--g)"><span style="color:#B7791F;display:inline-flex">${CUP_SVG}</span><span>Match de championnat</span></label>
+    <div class="small" style="margin-top:-10px">Il compte dans les statistiques comme les autres, et l’onglet Stats peut n’afficher que ceux-là.</div>` : ''}
   ${!cap && !U.edit ? `<div class="f" style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--ink2)">Avec qui ?<div class="row2"><button class="btn ${!f.open ? 'sel' : ''}" data-a="fset" data-v="open:0">${isMatch ? 'Adversaire choisi' : 'Joueurs choisis'}</button><button class="btn ${f.open ? 'sel' : ''}" data-a="fset" data-v="open:1">Appel à tous</button></div>
     ${f.open ? `<div class="small" style="font-weight:600">Tu annonces ta disponibilité : la proposition est visible de tout l’effectif, et les intéressés répondent « Présent ».${isMatch ? ' Tu composes ensuite les parties.' : ''}</div>` : ''}</div>` : ''}
   ${!cap && !U.edit && isMatch && !f.open && f.format !== 'foursome' ? `<label class="f">Adversaire<select class="in" data-f="f.opp1">${opts(f.opp1)}</select></label>` : ''}
@@ -2419,6 +2427,7 @@ function vStats() {
   let html = vHeader('Statistiques') + `<div class="scroll" id="scroll"><div class="tabs" style="grid-template-columns:repeat(4,1fr)">
   ${[['mp', 'Match play'], ['score', 'Stableford'], ['sk', 'Approche'], ['put', 'Putting'], ['pres', 'Présences']].map(([k, l]) => `<button class="tab ${U.statTab === k ? 'on' : ''}" data-a="statTab" data-v="${k}" style="font-size:11px">${l}</button>`).join('')}</div>`;
   if (U.statTab === 'mp') {
+    html += champBtn();
     /* Trois classements : tous les matchs, les simples seuls, les doubles
        seuls. Meme bareme partout : victoire 1 pt, partage un demi. */
     const sub = U.mpTab === 'single' || U.mpTab === 'four' ? U.mpTab : 'all';
@@ -2498,7 +2507,8 @@ function vFiche(k, withBack) {
   const top = withBack ? `<div class="top"><div><button class="back" data-a="backList">${ICON.back}Statistiques</button></div></div>` : vHeader('Mes stats');
   return top + `<div class="scroll" id="scroll" style="gap:14px">
   <div class="card" style="flex-direction:row;align-items:center;gap:14px"><div class="av" style="width:52px;height:52px;border-radius:26px;background:var(--gl);color:var(--gd);font-size:17px;font-weight:800">${esc(initials(name))}</div>
-  <div><div style="font-size:19px;font-weight:800">${esc(name)}</div><div class="small">HCP ${esc(p && p.hcp ? p.hcp : '—')} · ${X.n} résultats</div></div></div>
+  <div><div style="font-size:19px;font-weight:800">${esc(name)}</div><div class="small">HCP ${esc(p && p.hcp ? p.hcp : '—')} · ${X.n} résultat${X.n > 1 ? 's' : ''}${U.champOnly ? ' de championnat' : ''}</div></div></div>
+  ${champBtn()}
   <div class="grid2">${tiles.map(t => t.a ? `<button class="stat" data-a="ficheMatches" data-v="${esc(k)}:${t.a}"><span class="l">${t.l} ›</span><span class="v">${esc(t.v)}</span><span class="small" style="font-size:11px">${esc(t.s)}</span></button>`
     : `<div class="stat"><div class="l">${t.l}</div><div class="v">${esc(t.v)}</div><div class="small" style="font-size:11px">${esc(t.s)}</div></div>`).join('')}</div>
   <div style="font-size:16px;font-weight:800;padding:4px 4px 0">Historique</div>
@@ -2713,7 +2723,7 @@ function fillForm(ev) {
     type: ev.type, title: ev.title || '', date: '', time: ev.time || '', end: ev.end || '',
     place: ev.place || '', notes: ev.notes || '', max: ev.max || '',
     format: ev.format === 'foursome' ? 'foursome' : 'single', holes: ev.holes || 18,
-    home: ev.home !== false, club: ev.club || '', slots: [], imp: !!ev.imp, lock: Number(ev.lock) || 0, mode: ev.mode === 'match' ? 'match' : 'stroke'
+    home: ev.home !== false, club: ev.club || '', slots: [], imp: !!ev.imp, champ: !!ev.champ, lock: Number(ev.lock) || 0, mode: ev.mode === 'match' ? 'match' : 'stroke'
   });
   if (ev.free) {
     U.f.guests = (ev.invited || []).filter(k => k !== me());
@@ -2906,6 +2916,8 @@ const A = {
     if (f.type === 'poules' && f.dend) ev.dend = f.dend;
     if (f.end) ev.end = f.end;
     if (f.imp) ev.imp = true;
+    /* isMatch du formulaire : match play, maree rouge, poules, ou competition du club jouee en match. */
+    if (f.champ && champOk(f.type) && (f.type !== 'rwgc' || f.mode === 'match')) ev.champ = true;
     if (f.notes) ev.notes = f.notes.trim();
     if (cap && Number(f.lock) > 0) ev.lock = Number(f.lock);
     if (f.type === 'matchplay' || f.type === 'redtide') { ev.format = f.format || 'single'; ev.holes = f.holes || 18; }
@@ -2946,7 +2958,7 @@ const A = {
       // group, invited et sideA/sideB restent intacts.
       const id = U.edit;
       const up = { type: ev.type, title: ev.title, date: ev.date, time: ev.time, place: ev.place };
-      ['end', 'dend', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock', 'mode'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
+      ['end', 'dend', 'champ', 'notes', 'max', 'format', 'holes', 'club', 'scoring', 'imp', 'rules', 'lock', 'mode'].forEach(k => { up[k] = ev[k] !== undefined ? ev[k] : deleteField(); });
       up.home = isTeamMatch(ev.type) ? ev.home : deleteField();
       U.edit = null; U.view = 'detail'; render();
       return safe(() => updateDoc(evRef(id), up), 'Événement modifié');
@@ -3040,6 +3052,7 @@ const A = {
     safe(() => updateDoc(doc(db, 'teams', S.teamId), { deputies: d }),
       i >= 0 ? nameOf(k) + ' n’est plus adjoint' : nameOf(k) + ' est capitaine adjoint');
   },
+  champOnly: () => { U.champOnly = !U.champOnly; render(); },
   sqSort: v => { U.sqSort = v === 'hcp' ? 'hcp' : 'name'; render(); },
   openPools: () => {
     U.view = 'pools'; U.plNew = []; U.plErr = ''; U.plSee = null; U.pEdit = null; render();
@@ -3525,6 +3538,7 @@ function setField(el) {
   }
   else if (f === 'shareInApp') U.shareInApp = el.checked;
   else if (f === 'flFour') { U.flFour = el.checked; render(); return; }
+  else if (f === 'f.champ') { U.f.champ = el.checked; return; }
   /* Pas de render() : il reconstruit le DOM et le champ perdrait le curseur. */
   else if (f === 'sqQ') { U.sqQ = el.value; sqFilter(); return; }
   else if (f.startsWith('tiDate.')) {
