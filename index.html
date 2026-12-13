@@ -82,6 +82,9 @@ h2{margin:0;font-size:23px;font-weight:800;letter-spacing:-.4px}
 #fx i{position:absolute;top:-24px;display:block;animation:fxfall linear infinite;will-change:transform}
 @keyframes fxfall{0%{transform:translate3d(0,-24px,0) rotate(0)}100%{transform:translate3d(var(--dx,20px),105vh,0) rotate(var(--rot,180deg))}}
 @media (prefers-reduced-motion: reduce){#fx{display:none}}
+@keyframes cupblink{0%,55%{opacity:1}75%{opacity:.15}100%{opacity:1}}
+.m4 .cup{animation:cupblink 1.2s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.m4 .cup{animation:none}}
 .chip{flex-shrink:0;height:26px;padding:0 7px;border-radius:13px;white-space:nowrap;font-size:11px;font-weight:700;border:1px solid var(--line2);background:#fff;color:var(--ink2)}
 .chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .tabs{display:grid;gap:6px}
@@ -172,7 +175,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v11.5";   // a incrementer a chaque publication
+const VERSION = "v11.7";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -553,8 +556,9 @@ function computeStats() {
       const inv = ev.free ? (ev.invited || []).includes(k) : memberKeys.includes(k);
       if (inv) { S2[k].conv++; if (ev.r && ev.r[k] === 'yes') S2[k].yes++; }
     });
-    if (isMPt(efType(ev)) && (!U.champOnly || ev.champ)) {
-      Object.entries(ev.extra || {}).forEach(([k, e]) => {
+    if (isMPt(efType(ev))) {
+      /* Championnat : tout l'evenement (ev.champ) ou un match seul (pt.champ). */
+      if (!U.champOnly || ev.champ) Object.entries(ev.extra || {}).forEach(([k, e]) => {
         const B = S2[k] && S2[k].pb; if (!B || !e) return;
         if (!has(e.pars) && !has(e.birdies)) return;
         B.pars += Number(e.pars || 0); B.birdies += Number(e.birdies || 0); B.rounds++;
@@ -562,6 +566,7 @@ function computeStats() {
       const parties = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []);
       parties.forEach(pt => {
         if (!pt.outcome) return;
+        if (U.champOnly && !ev.champ && !pt.champ) return;
         const four = pt.four !== undefined ? pt.four : ev.format === 'foursome';
         const inv = pt.outcome === 'win' ? 'loss' : pt.outcome === 'loss' ? 'win' : 'half';
         const sides = [{ ks: pt.a || [], res: pt.outcome, opp: names(pt.b) }, { ks: Array.isArray(pt.b) ? pt.b : [], res: inv, opp: names(pt.a) }];
@@ -707,6 +712,8 @@ function render() {
   applyDecor();
   updateFx();
   document.title = S.team ? (S.team.title || ('Interclub ' + (S.team.name || ''))) : 'Interclub';
+  /* La coupe de championnat ne clignote que pour l'equipe Mens IV (M4). */
+  document.body.classList.toggle('m4', isM4(S.team));
   lastViewKey = key;
   const sc2 = document.getElementById('scroll');
   // Ecrans ordinaires : en fin de zone defilante. Connexion et chargement :
@@ -1137,9 +1144,11 @@ const STAR = '<img class="mk" src="' + LION_SRC + '" alt="" title="Événement i
 const GOLFER_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>  <g stroke='#1E3A5F' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' fill='none'>    <path d='M14.5 3.2 L21 1.2'/>  </g>  <circle cx='10.6' cy='5.3' r='2.5' fill='#1E3A5F'/>  <path d='M8.3 8.2 h4.8 a1 1 0 0 1 1 1 l.5 4.6 h-7.8 l.5 -4.6 a1 1 0 0 1 1 -1 z'        fill='#FFFFFF' stroke='#1E3A5F' stroke-width='1.3' stroke-linejoin='round'/>  <path d='M13.1 8.6 L16.2 4.6' fill='none' stroke='#FFFFFF' stroke-width='2.6' stroke-linecap='round'/>  <path d='M13.1 8.6 L16.2 4.6' fill='none' stroke='#1E3A5F' stroke-width='1.3' stroke-linecap='round'/>  <path d='M6.8 14.2 h7.8 l-.6 7.4 h-2.4 l-.5 -4.6 -1.1 4.6 h-2.4 z' fill='#1E3A5F'/>  <ellipse cx='11' cy='22.4' rx='6.2' ry='1' fill='#1E3A5F' opacity='.22'/></svg>";
 /* Un match play « championnat » : il compte dans les statistiques comme les
    autres, mais on peut n'afficher que ceux-la. */
+const isM4 = t => !!t && /\bmens?\s*(iv|4)\b|\bm\s*4\b/i.test((t.title || '') + ' ' + (t.name || ''));
 const champOk = t => t === 'matchplay' || t === 'redtide' || t === 'poules' || t === 'rwgc';
 const CUP_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M10 20h4M12 13v7M16 6h3v1a3 3 0 0 1-3 3M8 6H5v1a3 3 0 0 0 3 3"/></svg>';
-const CUPMK = '<span class="mk" style="color:#B7791F;display:inline-flex;vertical-align:-2px" title="Championnat" aria-label="Championnat">' + CUP_SVG + '</span>';
+const CUPMK = '<span class="mk cup" style="color:#B7791F;display:inline-flex;vertical-align:-2px" title="Championnat" aria-label="Championnat">' + CUP_SVG + '</span>';
+const ptCup = (ev, pt) => pt && pt.champ && !(ev && ev.champ) ? CUPMK + ' ' : '';
 const champBtn = () => `<button class="btn ${U.champOnly ? 'sel' : ''}" data-a="champOnly" style="display:flex;align-items:center;justify-content:center;gap:8px" aria-pressed="${U.champOnly ? 'true' : 'false'}"><span style="color:#B7791F;display:inline-flex">${CUP_SVG}</span>${U.champOnly ? 'Championnat seulement · tout afficher' : 'N’afficher que le championnat'}</button>`;
 const CALLMK = '<span class="mk mkg" title="Appel à tous" aria-label="Appel à tous">' + GOLFER_SVG + '</span>';
 /* Enveloppe rouge : un mot du capitaine pas encore lu sur cet appareil. */
@@ -1360,6 +1369,7 @@ function syncParties(ev, pairs, mark) {
       if (!same && !flip) continue;
       taken.push(i); p = { a: m.a.slice(), b: m.b.slice(), four: !!m.four }; p[mark] = 1;
       if (o.outcome) { p.outcome = flip ? invOut(o.outcome) : o.outcome; p.margin = o.margin || ''; }
+      if (o.champ) p.champ = 1;
     }
     if (!p) { p = { a: m.a.slice(), b: m.b.slice(), four: !!m.four }; p[mark] = 1; }
     out.push(p);
@@ -1452,6 +1462,7 @@ function scoreBox(ev, ep) {
     <button class="btn left ${U.pOut === 'half' ? 'sel' : ''}" data-a="pOut" data-v="half">Partagé (all square)</button>
     <button class="btn left ${U.pOut === 'loss' ? 'sel' : ''}" data-a="pOut" data-v="loss">${esc(names(ep.b))} gagne</button>
     ${U.pOut !== 'half' ? `<label class="f">Écart<select class="in" data-f="pMargin">${M.map(m => `<option ${m === U.pMargin ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}
+    ${ev.champ ? '' : `<label class="f" style="flex-direction:row;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" data-f="pChamp" ${U.pChamp ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--g)"><span style="color:#B7791F;display:inline-flex">${CUP_SVG}</span><span class="t14" style="font-weight:700">Compte pour le championnat</span></label>`}
     <div class="flex"><button class="btn" data-a="cancelParty">Annuler</button><button class="btn primary" data-a="saveResult">Valider</button></div>
     ${ep.outcome ? `<button class="btn danger" data-a="clearResult">Effacer le résultat</button>` : ''}</div>`;
 }
@@ -1535,7 +1546,7 @@ function koTie(ev, t, boss, mk, side, ri, ti) {
   const peut = boss || t.a === mk || t.b === mk;
   const modif = boss && ri === 0;
   return `<div class="li"><div class="grow t14">${nom(t.a)} <span class="small">contre</span> ${nom(t.b)}
-    <span class="small"${q && q.outcome === 'half' ? ' style="color:var(--or);font-weight:700"' : ''}>${q && q.outcome === 'half' ? 'Partagé — à départager pour la suite' : esc(flOutText(q))}</span></div>
+    ${ptCup(ev, q)}<span class="small"${q && q.outcome === 'half' ? ' style="color:var(--or);font-weight:700"' : ''}>${q && q.outcome === 'half' ? 'Partagé — à départager pour la suite' : esc(flOutText(q))}</span></div>
     ${modif ? `<button class="pill click" data-a="koSwap" data-v="${side}:${ti}:a" aria-label="Changer le premier joueur">⇄</button>` : ''}
     ${peut && pi >= 0 ? `<button class="pill click" data-a="scoreHere" data-v="${pi}" style="margin-left:4px">${q && q.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`
     + (peut && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : '');
@@ -1600,7 +1611,7 @@ function plMatchList(ev, g, k, boss, mk) {
     const peut = boss || m.a.concat(m.b).includes(mk);
     return `<div class="li" style="padding-left:28px;border-left:3px solid var(--ink)">
       <div class="grow t14"><span class="small">contre</span> ${esc(nameOf(adv))}
-        ${pt && pt.outcome ? `<span class="small" style="font-weight:700">${esc(flOutText(pt))}</span>`
+        ${ptCup(ev, pt)}${pt && pt.outcome ? `<span class="small" style="font-weight:700">${esc(flOutText(pt))}</span>`
           : '<span class="small">Résultat à saisir</span>'}</div>
       ${peut && pi >= 0 ? `<button class="pill click" data-a="scoreHere" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>`
       + (peut && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : '');
@@ -1738,7 +1749,7 @@ function vFlights(ev) {
       const cls = !pt || !pt.outcome ? 'none' : pt.outcome === 'win' ? 'win' : pt.outcome === 'loss' ? 'loss' : '';
       const canRes = cap || m.a.concat(m.b).includes(mk);
       return `<div style="display:flex;flex-direction:column;gap:4px">
-        <div class="t14" style="font-weight:600">${esc(flVs(m))}</div>
+        <div class="t14" style="font-weight:600">${ptCup(ev, pt)}${esc(flVs(m))}</div>
         <div class="toprow" style="flex-wrap:wrap;gap:6px"><span class="pill ${cls}" style="max-width:100%">${esc(flOutText(pt))}</span>
         ${canRes && pi >= 0 ? `<button class="edit" style="margin-left:auto" data-a="scoreHere" data-v="${pi}">${pt && pt.outcome ? 'Modifier' : 'Saisir'}</button>` : ''}</div>
         ${canRes && pi >= 0 && U.pEdit === pi ? scoreBox(ev, ev.parties[pi]) : ''}</div>`;
@@ -1991,7 +2002,7 @@ function vResults(ev) {
       ${isIC ? `<div style="display:flex;align-items:center;gap:8px"><span class="order">Départ n°${i + 1}</span><span class="small" style="flex:1;font-weight:700">${four ? 'Foursome' : 'Simple'}</span>
         ${cap ? `<button class="mini" data-a="move" data-v="${i}:-1" aria-label="Monter">${ICON.up}</button><button class="mini" data-a="move" data-v="${i}:1" aria-label="Descendre">${ICON.down}</button>` : ''}</div>` : ''}
       <div class="vs"><div class="t14" style="font-size:13px">${esc(aT)}</div><div class="small" style="font-weight:800">VS</div><div class="t14" style="font-size:13px;text-align:right">${esc(bT)}</div></div>
-      <div class="toprow" style="flex-wrap:wrap"><span class="pill ${cls}" style="max-width:100%">${esc(txt)}</span>
+      <div class="toprow" style="flex-wrap:wrap">${ptCup(ev, pt)}<span class="pill ${cls}" style="max-width:100%">${esc(txt)}</span>
       ${canRes || inParty(pt) ? `<span style="display:flex;gap:6px;margin-left:auto">${cap && !ev.free && !pt.fl && !pt.pl ? `<button class="edit" style="color:var(--red)" data-a="delParty" data-v="${i}" aria-label="Retirer cette partie">Retirer</button>` : ''}<button class="edit" data-a="editParty" data-v="${i}">${pt.outcome ? 'Modifier' : 'Saisir'}</button></span>` : ''}</div></div>`;
     }).join('');
     const ep = has(U.pEdit) && P[U.pEdit] ? P[U.pEdit] : null;
@@ -2441,7 +2452,7 @@ function vStats() {
       intro = 'Simples et doubles réunis · victoire 1 pt, partagé ½ · V-N-D = victoires, nuls, défaites.';
       vide = 'Aucun match play saisi.';
       rows = rankRows(M.filter(p => St[p.k].mp.length).map(p => { const x = St[p.k];
-        return { k: p.k, name: p.name, pts: x.pts, sub: 'Simple ' + rec(x.mpS) + ' · Double ' + rec(x.mpF) + (x.pb.rounds ? ' · ' + pbText(x.pb) : ''), value: fmtPts(x.pts) };
+        return { k: p.k, name: p.name, pts: x.pts, sub: x.mp.length + (x.mp.length > 1 ? ' matchs joués' : ' match joué') + ' · Simple ' + rec(x.mpS) + ' · Double ' + rec(x.mpF) + (x.pb.rounds ? ' · ' + pbText(x.pb) : ''), value: fmtPts(x.pts) };
       }), (a, b) => b.pts - a.pts);
     } else {
       const four = sub === 'four', get = x => four ? x.mpF : x.mpS;
@@ -2491,7 +2502,7 @@ function vFiche(k, withBack) {
   const tiles = [
     { l: 'Match play simple', v: rec(X.mpS), s: 'V-N-D · voir les matchs', a: 'single' },
     { l: 'Foursome', v: rec(X.mpF), s: 'V-N-D · voir les matchs', a: 'foursome' },
-    { l: 'Points match play', v: fmtPts(X.pts), s: 'victoire 1 · partagé ½' },
+    { l: 'Points match play', v: fmtPts(X.pts), s: X.mp.length + (X.mp.length > 1 ? ' matchs joués' : ' match joué') + (U.champOnly ? ' en championnat' : '') },
     { l: 'Présences', v: (X.conv ? Math.round(100 * X.yes / X.conv) : 0) + ' %', s: X.yes + ' / ' + X.conv + ' événements' },
     { l: 'Stableford 18 trous', v: X.stab18.length ? fmtN(avg(X.stab18)) : '—', s: X.stab18.length ? 'moyenne · ' + X.stab18.length + ' partie(s)' : 'aucun score' }
   ];
@@ -2980,7 +2991,7 @@ const A = {
     }, (slots.length + 1) + ' créneaux créés');
   },
   /* results: match play */
-  editParty: i => { const ev = getEv(U.sel); const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []); const p = P[Number(i)]; U.pEdit = Number(i); U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; U.addParty = false; render(); },
+  editParty: i => { const ev = getEv(U.sel); const P = ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : []); const p = P[Number(i)]; U.pEdit = Number(i); U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; U.pChamp = !!p.champ; U.addParty = false; render(); },
   pOut: v => { U.pOut = v; render(); },
   cancelParty: () => { U.pEdit = null; render(); },
   /* Effacer rend la partie « a saisir » sans la supprimer : l'appariement
@@ -2995,6 +3006,7 @@ const A = {
   saveResult: () => {
     const ev = getEv(U.sel); const P = (ev.parties || (ev.sideA ? [{ a: ev.sideA, b: ev.sideB }] : [])).map(x => ({ ...x }));
     P[U.pEdit] = { ...P[U.pEdit], outcome: U.pOut, margin: U.pOut === 'half' ? '' : U.pMargin };
+    if (!ev.champ) { if (U.pChamp) P[U.pEdit].champ = 1; else delete P[U.pEdit].champ; }
     U.pEdit = null; render();
     safe(() => updateDoc(evRef(ev.id), { parties: koAfter(ev, P) }), 'Résultat enregistré');
   },
@@ -3013,13 +3025,13 @@ const A = {
   flScore: i => {
     const ev = getEv(U.sel), p = (ev.parties || [])[Number(i)]; if (!p) return;
     U.view = 'results'; U.pEdit = Number(i); U.addParty = false;
-    U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; render();
+    U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; U.pChamp = !!p.champ; render();
   },
   /* Saisie sur place : on reste sur l'ecran, le panneau s'ouvre sous la ligne. */
   scoreHere: i => {
     const ev = getEv(U.sel), p = (ev.parties || [])[Number(i)]; if (!p) return;
     U.pEdit = U.pEdit === Number(i) ? null : Number(i);
-    U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; render();
+    U.pOut = p.outcome || 'win'; U.pMargin = p.margin || '1 up'; U.pChamp = !!p.champ; render();
   },
   flPick: k => {
     const s = (U.flNew || []).slice(), i = s.indexOf(k);
@@ -3539,6 +3551,7 @@ function setField(el) {
   else if (f === 'shareInApp') U.shareInApp = el.checked;
   else if (f === 'flFour') { U.flFour = el.checked; render(); return; }
   else if (f === 'f.champ') { U.f.champ = el.checked; return; }
+  else if (f === 'pChamp') { U.pChamp = el.checked; return; }
   /* Pas de render() : il reconstruit le DOM et le champ perdrait le curseur. */
   else if (f === 'sqQ') { U.sqQ = el.value; sqFilter(); return; }
   else if (f.startsWith('tiDate.')) {
