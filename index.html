@@ -175,7 +175,7 @@ const firebaseConfig = {
 };
 // Administrateurs (création des équipes et des capitaines). Même liste que dans firestore.rules.
 const ADMINS = ["francisberlier@gmail.com"];
-const VERSION = "v11.7";   // a incrementer a chaque publication
+const VERSION = "v11.8";   // a incrementer a chaque publication
 /* ========================================================= */
 
 const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
@@ -328,6 +328,37 @@ async function createAccount(email, name, pwd) {
     return 'created';
   } catch (e) { if (e.code === 'auth/email-already-in-use') return 'exists'; throw e; }
 }
+/* Acces de consultation d'un parent : bloc de la fiche du joueur. */
+function parentMsg(k) {
+  const g = guardOf(k), ct = S.contacts[k] || {}, kid = nameOf(k);
+  const title = S.team ? (S.team.title || ('Interclub ' + S.team.name)) : 'Interclub';
+  const first = String(g.name || '').split(' ')[0];
+  return {
+    subject: 'Accès parent à l’app ' + title,
+    body: `Bonjour${first ? ' ' + first : ''},\n\nVoici un accès de consultation à l’application de l’équipe « ${title} » : vous y voyez l’agenda et les statistiques de ${kid}, sans pouvoir rien modifier.\n\nAdresse : ${APP_URL}\nIdentifiant : ${g.email}\n` +
+      (ct.gpwd ? `Mot de passe : ${ct.gpwd}\n` : `Mot de passe : celui de votre compte existant (« Mot de passe oublié » sur l’écran de connexion si besoin).\n`)
+  };
+}
+function parentBox(k) {
+  const g = guardOf(k), mb = (S.team.members || {})[k] || {};
+  if (mb.demo) return '';
+  if (!g.email) return '<div class="small">Enregistre l’e-mail du parent pour pouvoir lui donner un accès de consultation (agenda et statistiques de son enfant).</div>';
+  const pk = K(g.email), on = parentOfKey(k) === pk, ct = S.contacts[k] || {};
+  if (!on) return `<button class="btn" data-a="parentOn" data-v="${esc(k)}">Donner un accès de consultation au parent</button>
+    <div class="small">Le parent verra l’agenda et les statistiques de ${esc(nameOf(k))}, sans rien pouvoir modifier. Identifiant : ${esc(g.email)}.</div>`;
+  const m = parentMsg(k);
+  const a = (href, label, primary) => `<a class="btn ${primary ? 'primary' : ''}" style="display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:14px" href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`;
+  return `<div class="small" style="font-weight:700;color:var(--gd)">Accès de consultation actif · ${esc(g.email)}</div>
+    <div class="small">${ct.gpwd ? 'Mot de passe : <b>' + esc(ct.gpwd) + '</b>' : 'Ce parent avait déjà un compte : l’app ne connaît pas son mot de passe.'}</div>
+    ${g.phone ? a(waHref(g.phone) + '?text=' + encodeURIComponent(m.body), 'Envoyer l’accès par WhatsApp au ' + esc(fmtIntl(g.phone)), true) : ''}
+    ${a('https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(g.email) + '&su=' + encodeURIComponent(m.subject) + '&body=' + encodeURIComponent(m.body), 'Envoyer l’accès par Gmail', !g.phone)}
+    <button class="btn danger" data-a="parentOff" data-v="${esc(k)}">Retirer l’accès du parent</button>`;
+}
+/* Mise a jour de l'equipe qui retire l'acces parent lie au joueur k. */
+function parentDrop(k) {
+  const pk = parentOfKey(k); if (!pk) return {};
+  return { ['parents.' + pk]: deleteField(), parentKeys: arrayRemove(pk) };
+}
 function accessMsg(name, email, pwd, teamTitle) {
   const first = String(name).split(' ')[0];
   const title = teamTitle || (S.team ? (S.team.title || ('Interclub ' + S.team.name)) : 'Interclub');
@@ -364,7 +395,15 @@ const S = {
   ui: { authMode: 'login', tab: 'agenda', view: 'list', sel: null, roleView: 'cap', agFilter: 'all', statTab: 'mp', selPlayer: null, mFilter: 'all', prevView: 'list', todayScroll: true }
 };
 const U = S.ui;
-const me = () => S.user ? K(S.user.email) : '';
+/* Compte parent : un adulte lie a un joueur de l'equipe (team.parents =
+   { cleParent: cleJoueur }). Il consulte, sans rien ecrire, et voit l'appli
+   comme son enfant la voit : me() rend donc la cle de l'enfant. authKey()
+   reste la vraie identite — celle que connaissent Firebase et les regles. */
+const authKey = () => S.user ? K(S.user.email) : '';
+const kidOf = t => (!t || !t.parents || (t.memberKeys || []).includes(authKey())) ? '' : (t.parents[authKey()] || '');
+const isParent = () => !!S.user && !isAdmin() && !!kidOf(S.team);
+const me = () => isParent() ? kidOf(S.team) : authKey();
+const parentOfKey = k => { const P = (S.team && S.team.parents) || {}; return Object.keys(P).find(pk => P[pk] === k) || ''; };
 const isAdmin = () => !!S.user && ADMINS.map(e => e.toLowerCase()).includes(S.user.email.toLowerCase());
 // L'admin a les droits de gestion (vue capitaine) dans toutes les équipes, sans figurer dans la liste des capitaines
 /* Un adjoint a les memes acces qu'un capitaine. Il vit dans sa propre liste :
@@ -373,7 +412,7 @@ const isAdmin = () => !!S.user && ADMINS.map(e => e.toLowerCase()).includes(S.us
 const deputies = () => (S.team && S.team.deputies) || [];
 const isDeputy = k => deputies().includes(k);
 const allCaps = () => (S.team ? (S.team.captains || []) : []).concat(deputies());
-const isCapReal = () => !!S.team && (isAdmin() || allCaps().includes(me()));
+const isCapReal = () => !!S.team && !isParent() && (isAdmin() || allCaps().includes(me()));
 const capView = () => isCapReal() && U.roleView === 'cap';
 const members = () => Object.entries((S.team && S.team.members) || {}).map(([k, m]) => ({ k, name: m.name || k, hcp: m.hcp || '', email: m.email || '', demo: !!m.demo })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 const nameOf = k => (S.team && S.team.members && S.team.members[k] && S.team.members[k].name) || (String(k).includes(',') ? String(k).replace(/,/g, '.') : k);
@@ -402,17 +441,28 @@ function stopAll() {
   S.teams = []; S.team = null; S.events = []; S.requests = []; S.contacts = {}; S.subscribedTo = null;
 }
 function subscribeTeams() {
-  const q = isAdmin() ? collection(db, 'teams') : query(collection(db, 'teams'), where('memberKeys', 'array-contains', me()));
-  S.unsubTeams = onSnapshot(q, snap => {
-    S.teams = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
+  const ak = authKey();
+  const q = isAdmin() ? collection(db, 'teams') : query(collection(db, 'teams'), where('memberKeys', 'array-contains', ak));
+  /* Deux ecoutes pour un non-admin : les equipes ou il joue, et celles ou il
+     est parent. On les fusionne. */
+  let A = [], B = [];
+  const merge = () => {
+    const seen = {}; A.concat(B).forEach(t => { seen[t.id] = t; });
+    S.teams = Object.values(seen).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
     if (!S.teams.find(t => t.id === S.teamId)) {
-      const mine = S.teams.find(t => (t.memberKeys || []).includes(me()));
+      const mine = S.teams.find(t => (t.memberKeys || []).includes(ak));
       S.teamId = mine ? mine.id : (S.teams.length ? S.teams[0].id : null);
     }
     subscribeTeam();
-    if (!S.unsubReq && (isAdmin() || S.teams.some(t => (t.captains || []).includes(me())))) subscribeRequests();
+    if (!S.unsubReq && (isAdmin() || S.teams.some(t => (t.captains || []).includes(ak)))) subscribeRequests();
     softRender();
-  }, err => { console.error(err); toast('Accès aux équipes refusé'); });
+  };
+  const u1 = onSnapshot(q, snap => { A = snap.docs.map(d => ({ id: d.id, ...d.data() })); merge(); },
+    err => { console.error(err); toast('Accès aux équipes refusé'); });
+  const u2 = isAdmin() ? null : onSnapshot(query(collection(db, 'teams'), where('parentKeys', 'array-contains', ak)),
+    snap => { B = snap.docs.map(d => ({ id: d.id, ...d.data() })); merge(); },
+    err => console.error('parent', err));   // regles pas encore publiees : on reste sur les equipes du joueur
+  S.unsubTeams = () => { u1(); if (u2) u2(); };
 }
 function subscribeRequests() {
   S.unsubReq = onSnapshot(collection(db, 'requests'), snap => {
@@ -445,6 +495,7 @@ function subscribeTeam() {
 
 function subscribeContacts() {
   const tid = S.teamId;
+  if (isParent()) return;   // un parent ne lit aucune fiche de contact
   if (isCapReal() || isAdmin()) {
     S.unsubContacts = onSnapshot(collection(db, 'teams', tid, 'contacts'), snap => {
       const c = {}; snap.docs.forEach(d => c[d.id] = d.data()); S.contacts = c; softRender();
@@ -704,11 +755,24 @@ function isTyping() { const a = document.activeElement; return a && root.contain
 function softRender() { if (isTyping()) { S.pending = true; return; } render(); }
 root.addEventListener('focusout', () => setTimeout(() => { if (S.pending && !isTyping()) { S.pending = false; render(); } }, 50));
 
+/* Parent : consultation seule. Plutot que de retoucher chaque ecran, on
+   retire apres coup tout bouton qui n'est pas de la navigation, et on fige
+   les champs. Le gestionnaire de clics refuse les memes actions, et les
+   regles Firestore refusent de toute facon toute ecriture. */
+const PARENT_OK = new Set(['logout', 'tab', 'filter', 'togglePast', 'toggleMine', 'clearTgl', 'open', 'backList', 'backDetail',
+  'openResults', 'openFlights', 'openPools', 'openKo', 'koSee', 'plOpen', 'champOnly', 'ficheMatches', 'mFilter', 'backMatches',
+  'installNow', 'installLater', 'reload']);
+function parentLock() {
+  root.querySelectorAll('[data-a]').forEach(b => { if (!PARENT_OK.has(b.dataset.a)) b.remove(); });
+  root.querySelectorAll('[data-f]').forEach(el => { if (el.dataset.f !== 'teamPick') el.disabled = true; });
+  root.querySelectorAll('.panel').forEach(el => { if (!el.querySelector('button, a, input, select, textarea')) el.remove(); });
+}
 function render() {
   const sc = document.getElementById('scroll');
   const key = [U.tab, U.view, U.sel, U.selPlayer, U.selTeam, U.statTab, U.mpTab, U.agFilter, S.teamId].join('|');
   const keep = sc && key === lastViewKey ? sc.scrollTop : null;
   root.innerHTML = viewSafe();
+  if (isParent()) parentLock();
   applyDecor();
   updateFx();
   document.title = S.team ? (S.team.title || ('Interclub ' + (S.team.name || ''))) : 'Interclub';
@@ -772,12 +836,13 @@ function view() {
   else if (U.view === 'flights' && getEv(U.sel)) body = vFlights(getEv(U.sel));
   else if (U.view === 'pools' && getEv(U.sel)) body = vPools(getEv(U.sel));
   else if (U.view === 'ko' && getEv(U.sel)) body = vKo(getEv(U.sel));
-  else if (U.view === 'add') body = vAdd();
-  else if (U.view === 'player' && U.selPlayer) body = vFiche(U.selPlayer, true);
-  else if (U.view === 'matches' && U.selPlayer) body = vMatches(U.selPlayer);
-  else if (U.tab === 'squad') body = vSquad();
+  else if (U.view === 'add' && !isParent()) body = vAdd();
+  else if (U.view === 'player' && U.selPlayer && !isParent()) body = vFiche(U.selPlayer, true);
+  else if (U.view === 'matches' && U.selPlayer) body = vMatches(isParent() ? me() : U.selPlayer);
+  else if (U.tab === 'squad' && !isParent()) body = vSquad();
   else if (U.tab === 'stats') body = capView() ? vStats() : vFiche(me(), false);
   else body = vAgenda();
+  if (isParent()) body = parentBar() + body;
   return body + vNav() + (U.toast ? `<div class="toast" role="status">${esc(U.toast)}</div>` : '');
 }
 
@@ -804,6 +869,16 @@ function vAuth() {
   <div class="small center">${VERSION}</div>
   </div>`;
 }
+/* Titre de la carte de participation. Un parent n'a pas de boutons : on lui
+   dit en clair ce que son enfant a repondu. */
+function partLabel(ev) {
+  if (!isParent()) return 'Ta participation';
+  const mk = me(), first = esc(String(nameOf(mk)).split(' ')[0]);
+  if (ev.free && !(ev.invited || []).includes(mk)) return first + ' n’est pas concerné';
+  const r = (ev.r || {})[mk];
+  return 'Réponse de ' + first + ' : ' + (r === 'yes' ? '<span style="color:var(--gd)">présent</span>' : r === 'no' ? '<span style="color:var(--red)">absent</span>' : 'pas encore répondu');
+}
+const parentBar = () => `<div role="note" style="background:var(--gl);color:var(--gd);font-size:12px;font-weight:700;text-align:center;padding:6px 12px">Consultation seule · parent de ${esc(nameOf(me()))}</div>`;
 function vNoTeam() {
   return `<div class="auth"><div class="logo">Interclub</div>
   <div class="card"><div class="t15">Bienvenue ${esc(S.user.displayName || '')}</div>
@@ -1048,7 +1123,7 @@ function pending() {
   }).length;
 }
 function vNav() {
-  const items = [['agenda', 'Agenda', ICON.cal], ['squad', 'Effectif', ICON.team], ['stats', 'Stats', ICON.stats]];
+  const items = [['agenda', 'Agenda', ICON.cal], ['squad', 'Effectif', ICON.team], ['stats', 'Stats', ICON.stats]].filter(x => !(isParent() && x[0] === 'squad'));
   if (isAdmin()) items.push(['admin', 'Admin', ICON.admin]);
   if (!S.team && !isAdmin()) return '';
   const n = S.team ? pending() + unreadMsgs() : 0;
@@ -1649,7 +1724,7 @@ function vPools(ev) {
          laisserait croire qu'il passe. L'ouverture se marque au lisere. */
       return `<button class="li click" data-a="plOpen" data-v="${i}:${esc(r.k)}" style="${pos < 2 ? 'background:var(--gl);' : ''}${ouvert ? 'border-left:3px solid var(--ink);' : ''}">
       <div class="av">${pos + 1}</div>
-      <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(r.k))}${r.k === mk ? ' (toi)' : ''}</div>
+      <div class="grow t14" style="font-weight:600;text-align:left">${esc(nameOf(r.k))}${r.k === mk && !isParent() ? ' (toi)' : ''}</div>
       <span class="small" style="font-weight:700">${r.j} · ${plPts(r.pts)} · ${r.up > 0 ? '+' : ''}${r.up}</span></button>`
       + (ouvert ? plMatchList(ev, g, r.k, boss, mk) : '');
     }).join('')}</div>
@@ -1739,7 +1814,7 @@ function vFlights(ev) {
             : `<span class="pill yes">${esc(f.t || 'heure à fixer')}</span>`}</div>
     <div class="small" style="font-weight:700">${esc(flFormat(f))}</div>
     <div class="list">${(f.p || []).map((k, j) => `<div class="li"><div class="av">${esc(initials(nameOf(k)))}</div>
-      <div class="grow t14" style="font-weight:600">${esc(nameOf(k))}${k === mk ? ' (toi)' : ''}</div>
+      <div class="grow t14" style="font-weight:600">${esc(nameOf(k))}${k === mk && !isParent() ? ' (toi)' : ''}</div>
       ${cap ? `<button class="pill click" data-a="flUp" data-v="${i}:${j}" ${j === 0 ? 'disabled style="opacity:.35"' : ''} aria-label="Monter">↑</button>
         <button class="pill click" data-a="flDown" data-v="${i}:${j}" ${j === (f.p || []).length - 1 ? 'disabled style="opacity:.35"' : ''} style="margin-left:4px" aria-label="Descendre">↓</button>
         <button class="pill click" data-a="flReplOpen" data-v="${i}:${j}" style="margin-left:4px" aria-label="Remplacer ${esc(nameOf(k))}">⇄</button>` : ''}</div>`).join('')}</div>
@@ -1795,7 +1870,7 @@ function vParticipation(ev, my) {
   const mk = me(), full = isFull(ev);
   /* Evenement passe : fige pour les joueurs, le capitaine corrige encore. */
   if (ev.date < isoToday() && !capView()) {
-    return `<div class="card"><div class="toprow"><div class="t14">Ta participation</div>
+    return `<div class="card"><div class="toprow"><div class="t14">${partLabel(ev)}</div>
       <span class="pill ${my === 'yes' ? 'yes' : my === 'no' ? 'no' : ''}">${ST[my] || ST.none}</span></div>
       <div class="small">Événement passé : les réponses sont figées. Demande à ton capitaine en cas d’erreur.</div></div>`;
   }
@@ -1838,7 +1913,7 @@ function vParticipation(ev, my) {
     ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:stretch">
         <div style="display:flex;flex-direction:column;gap:8px">${yesBtn}${noBtn}</div>${tuile}</div>`
     : `<div class="flex">${yesBtn}${noBtn}</div>`;
-  return `<div class="card"><div class="toprow"><div class="t14">Ta participation</div>${ev.max ? `<span class="pill ${full ? 'no' : 'yes'}">${full ? 'Complet' : left + ' place' + (left > 1 ? 's' : '') + ' libre' + (left > 1 ? 's' : '')} · ${yesCount(ev)} / ${ev.max}</span>` : ''}</div>
+  return `<div class="card"><div class="toprow"><div class="t14">${partLabel(ev)}</div>${ev.max ? `<span class="pill ${full ? 'no' : 'yes'}">${full ? 'Complet' : left + ' place' + (left > 1 ? 's' : '') + ' libre' + (left > 1 ? 's' : '')} · ${yesCount(ev)} / ${ev.max}</span>` : ''}</div>
   ${info}${body}</div>`;
 }
 function vSlots(ev) {
@@ -2202,11 +2277,12 @@ function vSquad() {
     ${!isNew && U.mPhone ? `<div class="flex"><a class="btn center" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${esc(telHref(U.mPhone))}">Appeler</a><a class="btn center" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${esc(waHref(U.mPhone))}" target="_blank" rel="noopener">WhatsApp</a></div>` : ''}
     <div style="border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px">
       <div class="t14" style="font-weight:800">Parent ou responsable${U.mBorn && isMinor(U.mEdit) ? ' · joueur mineur' : ' (facultatif)'}</div>
-      <div class="small">Pour un joueur mineur, les messages qui lui sont destinés partent aussi vers le parent.</div>
+      <div class="small">Pour un joueur mineur, les messages qui lui sont destinés partent aussi vers le parent. Avec son e-mail, tu peux aussi lui donner un accès de consultation.</div>
       <label class="f">Nom<input class="in" data-f="mGName" value="${esc(U.mGName || '')}" placeholder="ex. Marie Dupont"></label>
       <label class="f">N° de GSM (WhatsApp)<input class="in" type="tel" inputmode="tel" data-f="mGPhone" value="${esc(U.mGPhone || '')}" placeholder="ex. 0475 12 34 56"></label>
       <label class="f">E-mail<input class="in" type="email" inputmode="email" data-f="mGEmail" value="${esc(U.mGEmail || '')}"></label>
       ${!isNew && U.mGPhone ? `<div class="flex"><a class="btn center" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${esc(telHref(U.mGPhone))}">Appeler le parent</a><a class="btn center" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${esc(waHref(U.mGPhone))}" target="_blank" rel="noopener">WhatsApp parent</a></div>` : ''}
+      ${!isNew ? parentBox(U.mEdit) : ''}
     </div>
     ${U.mErr ? `<div class="err">${esc(U.mErr)}</div>` : ''}
     <div class="flex"><button class="btn" data-a="cancelMember">Annuler</button><button class="btn primary" data-a="saveMember">${isNew ? 'Ajouter' : 'Enregistrer'}</button></div>
@@ -2515,7 +2591,7 @@ function vFiche(k, withBack) {
   tiles.push({ l: 'Approche-put', v: pct(PP.udOk, PP.udTry), s: PP.udOk + ' / ' + PP.udTry + ' réussis' });
   tiles.push({ l: 'Sandy', v: pct(PP.sOk, PP.sTry), s: PP.sOk + ' / ' + PP.sTry + ' réussis' });
   const name = p ? p.name : nameOf(k);
-  const top = withBack ? `<div class="top"><div><button class="back" data-a="backList">${ICON.back}Statistiques</button></div></div>` : vHeader('Mes stats');
+  const top = withBack ? `<div class="top"><div><button class="back" data-a="backList">${ICON.back}Statistiques</button></div></div>` : vHeader(isParent() ? 'Stats de ' + String(name).split(' ')[0] : 'Mes stats');
   return top + `<div class="scroll" id="scroll" style="gap:14px">
   <div class="card" style="flex-direction:row;align-items:center;gap:14px"><div class="av" style="width:52px;height:52px;border-radius:26px;background:var(--gl);color:var(--gd);font-size:17px;font-weight:800">${esc(initials(name))}</div>
   <div><div style="font-size:19px;font-weight:800">${esc(name)}</div><div class="small">HCP ${esc(p && p.hcp ? p.hcp : '—')} · ${X.n} résultat${X.n > 1 ? 's' : ''}${U.champOnly ? ' de championnat' : ''}</div></div></div>
@@ -2524,13 +2600,14 @@ function vFiche(k, withBack) {
     : `<div class="stat"><div class="l">${t.l}</div><div class="v">${esc(t.v)}</div><div class="small" style="font-size:11px">${esc(t.s)}</div></div>`).join('')}</div>
   <div style="font-size:16px;font-weight:800;padding:4px 4px 0">Historique</div>
   <div class="list">${X.hist.slice().reverse().map(h => `<div class="li"><div class="small" style="width:46px;flex-shrink:0;font-weight:700">${shortDate(h.date)}</div><div class="grow"><span class="t14 ell" style="font-size:13px">${esc(h.title)}</span><span class="small" style="font-size:11px">${esc(h.tag)}</span></div><span class="pill ${h.cls}">${esc(h.label)}</span></div>`).join('') || '<div class="li small">Aucun résultat pour l’instant.</div>'}</div>
+  ${isParent() && !withBack ? `<button class="link center" data-a="logout">Se déconnecter (${esc(S.user.email)})</button>` : ''}
   </div>`;
 }
 function vMatches(k) {
   const X = computeStats()[k]; if (!X) return '';
   const rec = r => r.w + '-' + r.h + '-' + r.l;
   const list = X.mp.filter(m => U.mFilter === 'all' || (U.mFilter === 'foursome') === m.four).slice().reverse();
-  return `<div class="top"><div><button class="back" data-a="backMatches">${ICON.back}${U.prevView === 'player' ? 'Fiche joueur' : (capView() ? 'Statistiques' : 'Mes stats')}</button></div>
+  return `<div class="top"><div><button class="back" data-a="backMatches">${ICON.back}${U.prevView === 'player' ? 'Fiche joueur' : (capView() ? 'Statistiques' : isParent() ? 'Stats' : 'Mes stats')}</button></div>
   <div style="display:flex;flex-direction:column;gap:4px"><h2>Match play · ${esc(nameOf(k))}</h2><div class="small">Simple ${rec(X.mpS)} · Foursome ${rec(X.mpF)} · ${fmtPts(X.pts)}</div></div>
   <div class="tabs" style="grid-template-columns:repeat(3,1fr)">${[['all', 'Tous'], ['single', 'Simple'], ['foursome', 'Foursome']].map(([f, l]) => `<button class="tab ${U.mFilter === f ? 'on' : ''}" data-a="mFilter" data-v="${f}">${l}</button>`).join('')}</div></div>
   <div class="scroll" id="scroll"><div class="list">${list.map(m => `<div class="li" style="padding:12px 14px"><div class="small" style="width:46px;flex-shrink:0;font-weight:700">${shortDate(m.date)}</div>
@@ -2700,6 +2777,7 @@ function renameKey(oldK, newK) {
   const up = { ['members.' + oldK]: deleteField(), ['members.' + newK]: m,
                memberKeys: (T.memberKeys || []).map(k => k === oldK ? newK : k) };
   if ((T.captains || []).includes(oldK)) up.captains = T.captains.map(k => k === oldK ? newK : k);
+  Object.keys(T.parents || {}).forEach(pk => { if (T.parents[pk] === oldK) up['parents.' + pk] = newK; });
   b.update(tref, up);
   const ct = S.contacts[oldK];
   if (ct) {
@@ -3017,7 +3095,7 @@ const A = {
        reserve au capitaine : sans lui, aucun bouton Saisir n'apparait, et sur
        un appel a tous aucun capitaine ne passe jamais. */
     const ev = getEv(U.sel);
-    if (ev && flOf(ev).length) {
+    if (ev && flOf(ev).length && !isParent()) {
       const P = flSync(ev, flOf(ev));
       if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
     }
@@ -3071,14 +3149,14 @@ const A = {
     /* Les parties naissent des poules, comme pour les departs : sans ce
        rattrapage aucun bouton Saisir n'apparait. */
     const ev = getEv(U.sel);
-    if (ev && plOf(ev).length) {
+    if (ev && plOf(ev).length && !isParent()) {
       const P = plSync(ev, plOf(ev));
       if (!flSame(P, ev.parties || [])) safe(() => updateDoc(evRef(ev.id), { parties: P }));
     }
   },
   openKo: () => {
     U.view = 'ko'; U.koSwap = null; U.pEdit = null; render();
-    const ev = getEv(U.sel); if (!ev) return;
+    const ev = getEv(U.sel); if (!ev || isParent()) return;
     /* Un tour devient jouable des que le precedent est tranche : on cree les
        parties manquantes a chaque passage, comme pour les poules. */
     const P = koSync(ev);
@@ -3227,6 +3305,28 @@ const A = {
     } catch (e) { console.error(e); U.mErr = 'Erreur : ' + (e.message || e); }
     render();
   },
+  parentOn: async k => {
+    const g = guardOf(k); if (!g.email) return;
+    const pk = K(g.email), T = S.team, P = T.parents || {};
+    if ((T.memberKeys || []).includes(pk)) { U.mErr = 'Cette adresse est celle d’un joueur de l’équipe : il voit déjà tout avec son propre compte.'; return render(); }
+    if (P[pk] && P[pk] !== k) { U.mErr = 'Cette adresse donne déjà accès aux données de ' + nameOf(P[pk]) + ' : un seul enfant par parent et par équipe.'; return render(); }
+    const pwd = genPwd();
+    U.mErr = 'Création de l’accès du parent…'; render();
+    try {
+      const r = await createAccount(g.email, g.name || 'Parent', pwd);
+      const old = parentOfKey(k), up = { ['parents.' + pk]: k, parentKeys: arrayUnion(pk) };
+      if (old && old !== pk) up['parents.' + old] = deleteField();
+      await updateDoc(doc(db, 'teams', S.teamId), up);
+      if (old && old !== pk) await updateDoc(doc(db, 'teams', S.teamId), { parentKeys: arrayRemove(old) });
+      await setContact(k, { gpwd: r === 'created' ? pwd : deleteField() });
+      U.mErr = ''; toast(r === 'created' ? 'Accès du parent créé : envoie-le maintenant' : 'Accès ouvert — ce parent avait déjà un compte');
+    } catch (e) { console.error(e); U.mErr = e.code === 'permission-denied' ? 'Action non autorisée.' : 'Erreur : ' + (e.message || e); }
+    render();
+  },
+  parentOff: k => {
+    const up = parentDrop(k); if (!Object.keys(up).length) return;
+    safe(() => updateDoc(doc(db, 'teams', S.teamId), up), 'Accès du parent retiré');
+  },
   copyAccess: v => { const [email, pwd, name, tt] = v.split('|'); const m = accessMsg(name, email, pwd, tt); const txt = m.subject + '\n\n' + m.body; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Message copié'), () => toast('Copie impossible sur cet appareil')); },
   editMember: k => { const m = S.team.members[k] || {}, g = guardOf(k); U.mEdit = k; U.mName = m.name || ''; U.mEmail = m.email || ''; U.mHcp = m.hcp || ''; U.mPhone = phoneOf(k); U.mBorn = bornOf(k);
     U.mGName = g.name || ''; U.mGPhone = g.phone || ''; U.mGEmail = g.email || ''; U.mErr = ''; render(); },
@@ -3287,6 +3387,8 @@ const A = {
       }
       safe(async () => {
         const up = { ['members.' + k + '.name']: name, ['members.' + k + '.hcp']: hcp };
+        /* L'acces parent suit l'e-mail du parent : s'il change, l'ancien tombe. */
+        if (parentOfKey(k) && parentOfKey(k) !== K(gEmail)) Object.assign(up, parentDrop(k));
         if (!demo) up['members.' + k + '.bd'] = born ? born.slice(5) : deleteField();
         await updateDoc(doc(db, 'teams', S.teamId), up);
         if (!demo && phone !== phoneOf(k)) await setPhone(k, phone);
@@ -3300,7 +3402,7 @@ const A = {
     safe(async () => {
       /* Un adjoint retire de l'effectif ne doit pas garder ses pouvoirs. */
       await updateDoc(doc(db, 'teams', S.teamId), Object.assign(
-        { ['members.' + k]: deleteField(), memberKeys: arrayRemove(k) },
+        { ['members.' + k]: deleteField(), memberKeys: arrayRemove(k) }, parentDrop(k),
         isDeputy(k) ? { deputies: deputies().filter(x => x !== k) } : {}));
       // La fiche de contact est conservée (GSM + mot de passe) : si le joueur
       // revient, ses accès sont retrouvés sans repasser par Firebase.
@@ -3536,10 +3638,12 @@ root.addEventListener('click', e => {
   const mkEl = e.target.closest('[data-mark]');
   if (mkEl && db) { const [k, tid] = mkEl.dataset.mark.split('|'); if (k) setContact(k, { sentAt: Date.now() }, tid || undefined).catch(err => console.error(err)); }
   const b = e.target.closest('[data-a]'); if (!b || !root.contains(b)) return;
+  if (isParent() && !PARENT_OK.has(b.dataset.a)) return;
   const fn = A[b.dataset.a]; if (fn) { e.preventDefault(); fn(b.dataset.v); }
 });
 function setField(el) {
   const f = el.dataset.f; if (!f) return;
+  if (isParent() && f !== 'teamPick') return;
   if (f === 'teamPick') { U.titleEdit = false; S.teamId = el.value; U.view = 'list'; U.todayScroll = true; subscribeTeam(); render(); return; }
   if (f === 'tiTheme') { U.tiTheme = el.value; U.tiMsg = ((S.team && S.team.themeMsgs) || {})[el.value] || ''; render(); return; }
   if (f.startsWith('slot.')) { const [, i, key] = f.split('.'); U.f.slots[Number(i)][key] = el.value; }
